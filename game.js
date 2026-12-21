@@ -1,6 +1,7 @@
 "use strict";
 
 const STARTING_CASH = 2_000_000;
+const TIME_LIMIT_CHOICES = [20, 30, 40, 50, 60];
 const SALARY = 300_000;
 const TAX = 200_000;
 const TRAVEL_FEE = 100_000;
@@ -80,6 +81,15 @@ const cityIds = tiles.filter(tile => tile.kind === "city").map(tile => tile.id);
 const islands = tiles.filter(tile => tile.kind === "island");
 const beaches = tiles.filter(tile => tile.kind === "beach");
 const tourists = [...islands, ...beaches];
+const TOURIST_PALETTE = {
+  island: { tile: "#acdcd1", ink: "#153f3d" },
+  beach: { tile: "#efc0b9", ink: "#502c2b" },
+};
+const DEED_GROUPS = [
+  ...GROUPS.map((palette, group) => ({ label: palette.name, color: palette.tile, cities: tiles.filter(tile => tile.group === group) })),
+  { label: "섬", color: TOURIST_PALETTE.island.tile, cities: islands },
+  { label: "해변", color: TOURIST_PALETTE.beach.tile, cities: beaches },
+];
 const cards = {
   grant: ["여행 장려금", "다른 참가 단위마다 최대 10만 마블을 받아 장려금을 모읍니다.", "명령"],
   dues: ["가로등 수리", "세무서로 이동해 세금 20만 마블을 냅니다.", "명령"],
@@ -108,6 +118,7 @@ const number = new Intl.NumberFormat("ko-KR");
 const money = value => number.format(value) + " 마블";
 const board = document.querySelector("#board");
 const sidebar = document.querySelector("#sidebar");
+const actionEffects = document.querySelector("#action-effects");
 const dialog = document.querySelector("#detail-dialog");
 const detail = document.querySelector("#detail-content");
 let session = restoreSession();
@@ -116,7 +127,12 @@ let diceMotion = null;
 let actionFeedback = null;
 let coinMotion = false;
 let message = "";
-let config = { mode: "solo", count: 4, names: ["", "", "", ""] };
+let clockWakeup = null;
+let spaceMarkedButton = null;
+let config = {
+  mode: "solo", count: 4, allowTakeover: true, allowAttackCards: true,
+  useTimeLimit: false, timeLimitMinutes: 20, monopolyVictory: true, names: ["", "", "", ""],
+};
 
 function isProperty(tile) {
   return ["city", "island", "beach"].includes(tile.kind);
@@ -130,6 +146,33 @@ function escapeText(value) {
 
 function button(label, action, value = "", style = "", disabled = false) {
   return `<button type="button" class="button ${style}" data-action="${action}" data-value="${value}" ${disabled ? "disabled" : ""}>${escapeText(label)}</button>`;
+}
+
+function spaceActionButton() {
+  if (!session || diceMotion || coinMotion) return null;
+  if (dialog.open) {
+    const actions = dialog.querySelectorAll("button.primary[data-action]:enabled");
+    return actions.length === 1 ? actions[0] : null;
+  }
+  if (session.phase === "won") return null;
+  if (atCoinGame()) {
+    return board.querySelector('button[data-action="bonusClaim"]:enabled')
+      ?? (session.coinResult?.matched === false ? board.querySelector('.coin-actions button[data-action="skip"]:enabled') : null);
+  }
+
+  const controls = sidebar.querySelector("#turn-controls");
+  if (!controls) return null;
+  if (session.phase === "done") return controls.querySelector('button[data-action="next"]:enabled');
+  const primary = controls.querySelectorAll("button.primary[data-action]");
+  if (primary.length) return primary.length === 1 && !primary[0].disabled ? primary[0] : null;
+  const choices = controls.querySelectorAll('button[data-action]:enabled:not(.danger):not([data-action="deed"])');
+  return choices.length === 1 ? choices[0] : null;
+}
+
+function markSpaceAction() {
+  spaceMarkedButton?.removeAttribute("aria-keyshortcuts");
+  spaceMarkedButton = spaceActionButton();
+  spaceMarkedButton?.setAttribute("aria-keyshortcuts", "Space");
 }
 
 function restoreSession() {
@@ -198,13 +241,18 @@ function createGame(settings) {
   const accounts = (team ? ["초록 팀", "테라코타 팀"] : players.map(player => player.name)).map(name => ({
     name, cash: STARTING_CASH, alive: true, held: null,
   }));
+  const minutes = TIME_LIMIT_CHOICES.includes(settings.timeLimitMinutes) ? settings.timeLimitMinutes : TIME_LIMIT_CHOICES[0];
+  const deck = settings.allowAttackCards === false ? deckList.filter(card => cards[card][2] !== "공격") : deckList;
   return {
-    version: 1, deedRevision: DEED_REVISION, team, players, accounts, order: team ? [0, 2, 1, 3] : players.map((_, index) => index),
+    version: 1, deedRevision: DEED_REVISION, team, allowTakeover: settings.allowTakeover !== false,
+    allowAttackCards: settings.allowAttackCards !== false, monopolyVictory: settings.monopolyVictory !== false,
+    deadline: settings.useTimeLimit ? Date.now() + minutes * 60_000 : null,
+    players, accounts, order: team ? [0, 2, 1, 3] : players.map((_, index) => index),
     cursor: 0, turn: 1, phase: "roll", doubles: 0, extra: false, target: null,
     estates: Object.fromEntries(purchasable.map(tile => [tile.id, { owner: null, buildings: [], visits: 0, effect: null }])),
     deeds: Object.fromEntries(cityIds.map(id => [id, deed(tiles[id].name)])),
     festivals: shuffle(purchasable.map(tile => tile.id)).slice(0, 3),
-    deck: shuffle(deckList), discard: [], history: [], host: null, arrivals: null,
+    deck: shuffle(deck), discard: [], history: [], host: null, arrivals: null,
   };
 }
 
@@ -223,7 +271,7 @@ function change(label, from, to, amount) {
   if (from !== null) seat(from).cash -= amount;
   if (to !== null) seat(to).cash += amount;
   const path = [from === null ? "은행" : seat(from).name, to === null ? "은행" : seat(to).name];
-  session.history.unshift({ label, amount, path: path.join(" → ") });
+  session.history.unshift({ label, amount, from, to, path: path.join(" → ") });
 }
 
 function position(id) {
@@ -284,11 +332,14 @@ function dispose(tile, owner) {
 function finishArrival() {
   if (session.arrivals !== null && estate(session.arrivals)) estate(session.arrivals).effect = null;
   session.arrivals = null;
+  session.cityPicks = null;
+  session.pickSlot = null;
+  session.giftRecipient = null;
   session.selected = null;
   session.phase = "done";
 }
 
-function announceVictory(byTime = false) {
+function announceVictory(byTime = false, quiet = false) {
   const active = session.accounts.map((account, id) => ({ ...account, id })).filter(account => account.alive);
   let winners;
   if (byTime) {
@@ -296,6 +347,8 @@ function announceVictory(byTime = false) {
     winners = active.filter(account => account.cash === best).map(account => [account.name, "잔액"]);
   } else if (active.length === 1) {
     winners = [[active[0].name, "마지막 생존"]];
+  } else if (session.monopolyVictory === false) {
+    winners = [];
   } else {
     winners = active.flatMap(({ id, name }) => {
       const monopoly = GROUPS.filter((_, group) => hasAll(tiles.filter(tile => tile.group === group), id)).length;
@@ -305,12 +358,43 @@ function announceVictory(byTime = false) {
     });
   }
   if (!winners.length) {
-    message = "아직 승리 조건을 달성한 플레이어 또는 팀이 없습니다.";
+    if (!quiet) message = "아직 승리 조건을 달성한 플레이어 또는 팀이 없습니다.";
     return false;
   }
   session.winners = winners;
   session.phase = "won";
   return true;
+}
+
+function finishElapsedGame() {
+  if (!session?.deadline || session.phase === "won" || diceMotion || coinMotion || Date.now() < session.deadline) return false;
+  session.timeExpired = true;
+  announceVictory(true);
+  actionFeedback = null;
+  previous = null;
+  message = "";
+  if (dialog.open) dialog.close();
+  persist();
+  return true;
+}
+
+function refreshClock() {
+  if (clockWakeup !== null) clearTimeout(clockWakeup);
+  clockWakeup = null;
+  if (finishElapsedGame()) {
+    render();
+    return;
+  }
+  const clock = document.querySelector("#game-clock");
+  const show = Boolean(session?.deadline);
+  clock.hidden = !show;
+  if (!show) return;
+  const remaining = Math.max(0, session.deadline - Date.now());
+  const seconds = Math.ceil(remaining / 1000);
+  const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  clock.textContent = session.phase === "won" ? (session.timeExpired ? "시간 종료" : "게임 종료") : `남은 시간 ${time}`;
+  clock.classList.toggle("game-clock--urgent", session.phase !== "won" && seconds <= 60);
+  if (session.phase !== "won") clockWakeup = setTimeout(refreshClock, remaining ? (remaining - (seconds - 1) * 1000) : 100);
 }
 
 function requirePayment(label, to, amount, after) {
@@ -322,7 +406,7 @@ function settlePayment() {
   const debt = session.debt;
   change(debt.label, debt.from, debt.to, debt.amount);
   session.debt = null;
-  if (debt.after === "offer") session.phase = "offer";
+  if (debt.after === "offer" && canTakeOver(tiles[current().pos])) session.phase = "offer";
   else finishArrival();
 }
 
@@ -338,6 +422,8 @@ function bankrupt() {
 }
 
 function planMove(id, source = "walk") {
+  session.cityPicks = null;
+  session.pickSlot = null;
   session.target = id;
   session.moveSource = source;
   session.phase = "move";
@@ -423,15 +509,13 @@ function next() {
   session.extra = false;
   session.lastRoll = null;
   session.landing = null;
+  session.cityPicks = null;
+  session.pickSlot = null;
   session.phase = current().travel ? "travel" : "roll";
 }
 
 function sellable() {
   return owned(acting());
-}
-
-function readNumber(id) {
-  return Number(document.getElementById(id).value);
 }
 
 function buy(tile) {
@@ -456,15 +540,64 @@ function selectedBuildings() {
   return [...sidebar.querySelectorAll("input[data-building]:checked")].map(input => Number(input.value));
 }
 
-function selectCity(element = "city-target") {
-  const input = document.getElementById(element);
-  if (!input?.value) throw new Error("도시를 선택하세요.");
-  return tiles[Number(input.value)];
+function hostableCities() {
+  return owned(acting()).filter(tile => session.host?.id !== tile.id || session.host.multiplier < MAX_BOOST);
+}
+
+function citySlots() {
+  if (!session || diceMotion || coinMotion) return [];
+  const kind = tiles[current().pos].kind;
+  const target = (label, choices) => [{ key: "target", label, choices }];
+  if (session.phase === "travel") return target("여행 목적지", tiles.filter(tile => tile.id !== current().pos));
+  if (session.phase === "land" && kind === "host") return target("축전을 개최할 도시", hostableCities());
+  if (session.phase === "land" && kind === "start") return target("건설할 도시", owned(acting()).filter(tile => tile.kind === "city"));
+  if (session.phase !== "cardTarget") return [];
+  if (session.card === "give") return target("기부할 도시", owned(acting()));
+  if (session.card === "organize") return target("축전을 개최할 도시", hostableCities());
+  const slots = target(session.card === "swap" ? "교환할 상대 도시" : "공격할 도시", legalTargets(session.card));
+  if (session.card === "swap") slots.push({
+    key: "own", label: "교환할 내 도시", choices: owned(acting()).filter(tile => !estate(tile.id).buildings.includes(4)),
+  });
+  return slots;
+}
+
+function activeCitySlot(slots) {
+  if (!slots.length || slots.some(slot => !slot.choices.length)) return null;
+  return slots.find(slot => slot.key === session.pickSlot) ?? slots[0];
+}
+
+function pickedCity(key = "target", slots = citySlots()) {
+  return slots.find(slot => slot.key === key)?.choices.find(tile => tile.id === session.cityPicks?.[key]);
+}
+
+function selectCity(key = "target") {
+  const tile = pickedCity(key);
+  if (!tile) throw new Error("게임판에서 도시를 선택하세요.");
+  return tile;
+}
+
+function pickCity(id) {
+  const slots = citySlots();
+  const slot = activeCitySlot(slots);
+  if (!slot?.choices.some(tile => tile.id === id)) return false;
+  session.cityPicks = { ...session.cityPicks, [slot.key]: id };
+  const next = slots.find(choice => !pickedCity(choice.key, slots));
+  if (next) session.pickSlot = next.key;
+}
+
+function otherAccounts() {
+  return session.accounts.flatMap((account, index) => index !== acting() && account.alive ? [index] : []);
+}
+
+function canTakeOver(tile) {
+  if (session.allowTakeover === false || tile?.kind !== "city" || session.moveSource === "hostTour") return false;
+  const property = estate(tile.id);
+  return property.owner !== null && property.owner !== acting() && !property.buildings.includes(4);
 }
 
 function take(tile) {
+  if (session.phase !== "offer" || tile?.id !== current().pos || !canTakeOver(tile)) throw new Error("인수할 수 없는 도시입니다.");
   const property = estate(tile.id);
-  if (tile.kind !== "city" || property.buildings.includes(4)) throw new Error("인수할 수 없는 도시입니다.");
   change(`${tile.name} 인수`, acting(), property.owner, sumDeed(tile.id, "takeovers"));
   property.owner = acting();
   if ([1, 2, 3].every(item => property.buildings.includes(item))) session.phase = "upgrade";
@@ -558,12 +691,12 @@ function attack() {
     return;
   }
   if (type === "give") {
-    property.owner = readNumber("account-target");
+    property.owner = session.giftRecipient ?? otherAccounts()[0];
     finishCard();
     finishArrival();
     return;
   }
-  const own = type === "swap" ? selectCity("own-city").id : null;
+  const own = type === "swap" ? selectCity("own").id : null;
   session.attack = { target: target.id, own, owner: property.owner };
   session.phase = "defend";
   if (!heldAction(property.owner)) defend(false);
@@ -615,6 +748,7 @@ function host(tile) {
 function showDialog(content) {
   detail.innerHTML = content;
   if (!dialog.open) dialog.showModal();
+  markSpaceAction();
 }
 
 function miniature(kind) {
@@ -705,23 +839,75 @@ const ACTION_VISUALS = {
   salary: { kind: "income", label: "월급 수령", sign: "+" },
   boost: { kind: "income", label: "두 배 월급 수령", sign: "+" },
   bonusClaim: { kind: "income", label: "동전 게임 보상", sign: "+" },
+  host: { kind: "toll", label: "축전 개최비 납부", sign: "−" },
+  reserve: { kind: "toll", label: "세계여행 이용료 납부", sign: "−" },
+  bail: { kind: "toll", label: "보석금 납부", sign: "−" },
 };
 
 function gameActionFeedback(action, id, before) {
-  if (!before || !session || session.history.length <= before.history.length) return null;
-  const transaction = session.history[0];
+  if (!before || !session) return null;
+  const transactions = session.history.slice(0, Math.max(0, session.history.length - before.history.length));
+  const transaction = transactions[0];
   let visual = ACTION_VISUALS[action];
   let tile = tiles[id];
+  let path = transaction?.path;
+  const flows = transactions.filter(entry => entry.amount > 0).map(entry => ({
+    kind: "cash", label: money(entry.amount), from: { account: entry.from }, to: { account: entry.to },
+  }));
   if (action === "pay") {
     visual = before.debt?.after === "offer" ? { kind: "toll", label: "통행료 이체", sign: "−" }
       : { kind: "toll", label: "세금 납부", sign: "−" };
     tile = tiles[current().pos];
   }
   if (action === "salary" || action === "boost") tile = tiles[0];
-  if (action === "bonusClaim") tile = tiles[current().pos];
+  if (["bonusClaim", "reserve", "bail"].includes(action)) tile = tiles[current().pos];
+  if (action === "host") tile = tiles[session.host?.id];
+  const activeHeld = before.accounts[acting()].held;
+  if (["tollCard", "useFortune"].includes(action) && !before.attack &&
+      ["free", "half"].includes(activeHeld) && session.debt?.after === "offer") {
+    tile = tiles[current().pos];
+    visual = { kind: "guard", label: activeHeld === "free" ? "통행료 면제" : "통행료 할인" };
+    path = `${cards[activeHeld][0]} → ${tile.name}`;
+    flows.push({ kind: "guard", label: cards[activeHeld][0], from: { player: playerIndex() }, to: { tile: tile.id } });
+  }
+  if (action === "attack") {
+    tile = tiles[before.cityPicks?.target];
+    const card = cards[before.card];
+    if (tile && card?.[2] === "공격") {
+      visual = { kind: "strike", label: session.attack ? "공격 카드 사용" : "공격 적용" };
+      path = `${card[0]} → ${tile.name}`;
+      flows.unshift({ kind: "strike", label: card[0], from: { player: playerIndex() }, to: { tile: tile.id } });
+    } else if (tile && before.card === "give") {
+      visual = { kind: "acquire", label: "도시 소유권 이전" };
+    } else if (tile && before.card === "organize") {
+      visual = ACTION_VISUALS.host;
+    }
+  }
+  if (before.attack && !session.attack && ["block", "useFortune", "unblocked"].includes(action)) {
+    const { target, owner } = before.attack;
+    const blocked = action !== "unblocked";
+    tile = tiles[target];
+    visual = blocked ? { kind: "guard", label: "공격 방어 성공" } : { kind: "strike", label: "공격 적용" };
+    const card = cards[blocked ? before.accounts[owner].held : before.card];
+    path = `${card[0]} → ${tile.name}`;
+    flows.unshift({ kind: visual.kind, label: blocked ? card[0] : "공격 적용",
+      from: blocked ? { account: owner } : { tile: target }, to: { tile: target } });
+  }
   if (!visual || !tile) return null;
+  const ownershipPaths = [];
+  for (const city of purchasable) {
+    const oldOwner = before.estates[city.id].owner;
+    const newOwner = estate(city.id).owner;
+    if (oldOwner === newOwner) continue;
+    flows.push({
+      kind: "deed", label: `${city.name} 증서`,
+      from: oldOwner === null ? { tile: city.id } : { account: oldOwner },
+      to: { account: newOwner },
+    });
+    ownershipPaths.push(`${city.name} 증서 · ${oldOwner === null ? "도시" : seat(oldOwner).name} → ${newOwner === null ? "은행" : seat(newOwner).name}`);
+  }
   const deltas = session.accounts.map((account, index) => account.cash - before.accounts[index].cash);
-  return { ...visual, tile: tile.id, amount: transaction.amount, path: transaction.path, deltas };
+  return { ...visual, tile: tile.id, amount: transaction?.amount ?? null, path: path ?? tile.name, deltas, flows, ownershipPaths };
 }
 
 function actionToast() {
@@ -729,7 +915,55 @@ function actionToast() {
   const { kind, label, tile, sign, amount } = actionFeedback;
   return `<div class="board-action board-action--${kind}" aria-hidden="true">
     <span class="board-action-symbol"></span><span><small>${tiles[tile].name}</small><strong>${label}</strong></span>
-    <b>${amount ? sign : ""}${money(amount)}</b></div>`;
+    ${amount === null ? "" : `<b>${amount && sign ? sign : ""}${money(amount)}</b>`}</div>`;
+}
+
+const EFFECT_SYMBOLS = { cash: "Ⓜ", deed: "▤", strike: "↯", guard: "⬟" };
+
+function effectAnchor(endpoint, kind) {
+  if (endpoint.tile !== undefined) return board.querySelector(`[data-action="tile"][data-value="${endpoint.tile}"]`);
+  if (endpoint.account === null) return board.querySelector("[data-effect-bank]");
+  const index = endpoint.player ?? (current().account === endpoint.account
+    ? playerIndex() : session.players.findIndex(player => player.account === endpoint.account));
+  const anchor = kind === "cash" ? ".seat-balance" : ".seat-heading";
+  return document.querySelector(`[data-effect-player="${index}"] ${anchor}`);
+}
+
+function playActionFeedback(feedback) {
+  if (!actionEffects || !feedback || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+  const point = (endpoint, kind) => {
+    const rect = effectAnchor(endpoint, kind)?.getBoundingClientRect();
+    if (!rect?.width || !rect.height) return null;
+    return {
+      x: Math.min(innerWidth - 55, Math.max(55, rect.left + rect.width / 2)),
+      y: Math.min(innerHeight - 22, Math.max(22, rect.top + rect.height / 2)),
+    };
+  };
+  feedback.flows.forEach((flow, index) => {
+    const start = point(flow.from, flow.kind);
+    const end = point(flow.to, flow.kind);
+    if (!start || !end) return;
+    const delay = Math.min(index, 4) * 170;
+    const packet = document.createElement("span");
+    packet.className = `action-packet action-packet--${flow.kind}`;
+    packet.innerHTML = `<b>${EFFECT_SYMBOLS[flow.kind]}</b>${escapeText(flow.label)}`;
+    packet.style.left = `${start.x}px`;
+    packet.style.top = `${start.y}px`;
+    packet.style.animationDelay = `${delay}ms`;
+    packet.style.setProperty("--fly-x", `${end.x - start.x}px`);
+    packet.style.setProperty("--fly-y", `${end.y - start.y}px`);
+    const arc = Math.min(64, Math.hypot(end.x - start.x, end.y - start.y) * .16);
+    packet.style.setProperty("--fly-arc", `${start.y + end.y < 112 ? arc : -arc}px`);
+    const impact = document.createElement("span");
+    impact.className = `action-impact action-impact--${flow.kind}`;
+    impact.style.left = `${end.x}px`;
+    impact.style.top = `${end.y}px`;
+    impact.style.animationDelay = `${delay + 660}ms`;
+    for (const node of [packet, impact]) {
+      node.addEventListener("animationend", () => node.remove(), { once: true });
+      actionEffects.append(node);
+    }
+  });
 }
 
 const COIN_REWARDS = [0, 400_000, 800_000, 1_600_000];
@@ -798,29 +1032,73 @@ function boardPawnAnchor(id, occupants) {
   if (col === 1) sides.push("board-pawn-anchor--left");
   if (col === 9) sides.push("board-pawn-anchor--right");
   const active = session.phase === "won" ? -1 : playerIndex();
-  const marker = occupants.find(({ index }) => index === active) ?? occupants[0];
-  return `<span class="board-pawn-anchor ${sides.join(" ")}" data-pawn-tile="${id}" aria-hidden="true"
+  const turnPawn = occupants.find(({ index }) => index === active);
+  const marker = turnPawn ?? occupants[0];
+  return `<span class="board-pawn-anchor ${sides.join(" ")}${turnPawn ? " board-pawn-anchor--turn" : ""}" data-pawn-tile="${id}" aria-hidden="true"
     style="grid-area:${row}/${col};--pawn-marker:${PIECES[marker.index]}">
     <span class="board-pawn-group ${occupants.length > 2 ? "board-pawn-group--crowded" : occupants.length === 2 ? "board-pawn-group--shared" : ""}">${occupants.map(({ index, name, moving }) =>
       pawnIcon(index, name, moving ? "pawn--active pawn--hop" : index === active ? "pawn--active" : "")).join("")}</span>
   </span>`;
 }
 
+function tilePalette(tile) {
+  return tile.kind === "city" ? GROUPS[tile.group] : TOURIST_PALETTE[tile.kind] ?? { tile: "#e5d9b9", ink: "#324037" };
+}
+
+function cityPicker(slots, active) {
+  if (!active) return "";
+  const tabs = slots.length > 1 ? `<div class="city-pick-tabs">${slots.map(slot => {
+    const picked = pickedCity(slot.key, slots);
+    return button(picked ? `${slot.label} · ${picked.name}` : slot.label, "pickSlot", slot.key, slot === active ? "primary" : "");
+  }).join("")}</div>` : "";
+  return `<section class="city-picker" aria-label="${active.label}">
+    <h3>${active.label}</h3>${tabs}
+    <div class="city-picker-grid" data-pick-slot="${active.key}">${active.choices.map(tile => {
+      const property = estate(tile.id);
+      const owner = property?.owner;
+      const color = tilePalette(tile).tile;
+      const chosen = session.cityPicks?.[active.key] === tile.id;
+      const structures = owner == null ? [] : development(tile, property).pieces;
+      const caption = owner != null ? escapeText(seat(owner).name) : KIND[tile.kind]?.[1] ?? "주인 없음";
+      return `<button class="city-pick-card" type="button" data-action="pickCity" data-value="${tile.id}"
+        aria-pressed="${chosen}" style="--pick-color:${color};--piece-color:${owner == null ? color : PIECES[owner]}">
+        <strong>${tile.name}</strong>${structures.length ? `<span class="piece-row">${structures.map(miniature).join("")}</span>` : ""}
+        <span>${caption}</span>
+      </button>`;
+    }).join("")}</div>
+  </section>`;
+}
+
+function cityPickHint() {
+  const slots = citySlots();
+  const slot = activeCitySlot(slots);
+  if (!slot) return "";
+  if (slots.length > 1) {
+    return `<p class="city-pick-hint">${slots.map(choice => `${choice.label}: <strong>${pickedCity(choice.key, slots)?.name ?? "선택 전"}</strong>`).join("<br>")}</p>`;
+  }
+  const chosen = pickedCity();
+  return `<p class="city-pick-hint">${chosen ? `선택한 칸 <strong>${chosen.name}</strong>` : "강조된 보드 칸이나 중앙의 도시 카드를 선택하세요."}</p>`;
+}
+
 function renderBoard() {
   const expected = session?.phase === "move" ? session.target : null;
-  const center = `<div class="center ${atCoinGame() ? "center--coin" : ""}"><div class="center-inner">
+  const slots = citySlots();
+  const active = activeCitySlot(slots);
+  const candidates = new Set(active?.choices.map(tile => tile.id));
+  const previousPicker = board.querySelector(".city-picker-grid");
+  const pickerScroll = previousPicker?.dataset.pickSlot === active?.key ? previousPicker?.scrollTop : 0;
+  const center = `<div class="center ${atCoinGame() ? "center--coin" : ""} ${active ? "center--picking" : ""}"><div class="center-inner">
     <div class="center-symbol" aria-hidden="true">✧</div><h2>한바퀴</h2><p>가족 부동산 보드게임</p>
-    </div>${tabletopStatus()}${actionToast()}${coinGame()}</div>`;
+    </div>${tabletopStatus()}${actionToast()}${coinGame()}${cityPicker(slots, active)}
+    ${actionFeedback?.flows.some(flow => flow.from.account === null || flow.to.account === null)
+      ? '<span class="action-bank" data-effect-bank aria-hidden="true">Ⓜ 은행</span>' : ""}</div>`;
   const occupantsByTile = boardOccupants();
   const squares = tiles.map(tile => {
     const [row, col] = position(tile.id);
     const property = session && isProperty(tile) ? estate(tile.id) : null;
     const occupants = occupantsByTile.get(tile.id) ?? [];
     const special = KIND[tile.kind];
-    const palette = tile.kind === "city" ? GROUPS[tile.group]
-      : tile.kind === "island" ? { tile: "#acdcd1", ink: "#153f3d" }
-      : tile.kind === "beach" ? { tile: "#efc0b9", ink: "#502c2b" }
-      : { tile: "#e5d9b9", ink: "#324037" };
+    const palette = tilePalette(tile);
     const owner = property?.owner ?? null;
     const ownerText = owner === null ? "" : seat(owner).name;
     const structures = owner === null ? null : development(tile, property);
@@ -828,32 +1106,37 @@ function renderBoard() {
     const highlight = expected === tile.id;
     const events = cityEvents(tile.id);
     const movingTile = diceMotion?.position === tile.id;
-    const currentTile = session && !diceMotion && seat(acting()).alive && session.phase !== "won" && current().pos === tile.id;
+    const onBoard = !diceMotion || diceMotion.position === null;
+    const currentTile = session && onBoard && seat(acting()).alive && session.phase !== "won" && current().pos === tile.id;
+    const hasTurnLight = currentTile || movingTile;
     const onTrail = diceMotion?.path?.slice(Math.max(0, diceMotion.step - 4), diceMotion.step).includes(tile.id) && !movingTile;
     const locationLabel = movingTile ? "이동" : currentTile ? (session.landing === tile.id ? "도착" : "현재") : highlight ? "목적지" : "";
     const feedbackHere = actionFeedback?.tile === tile.id;
-    return `<button type="button" class="tile tile--${tile.kind} ${tile.id % 8 === 0 ? "corner" : ""} ${highlight ? "emphasis" : ""} ${currentTile ? "tile--current" : ""} ${movingTile ? "tile--step" : ""} ${onTrail ? "tile--trail" : ""} ${feedbackHere ? "tile--feedback" : ""} ${structures ? "owned" : ""}"
+    const attackTarget = session?.attack?.target === tile.id;
+    const candidate = candidates.has(tile.id);
+    const picked = candidate && session.cityPicks?.[active.key] === tile.id;
+    return `<button type="button" class="tile tile--${tile.kind} ${tile.id % 8 === 0 ? "corner" : ""} ${highlight ? "emphasis" : ""} ${currentTile ? "tile--current" : ""} ${movingTile ? "tile--step" : ""} ${onTrail ? "tile--trail" : ""} ${feedbackHere ? "tile--feedback" : ""} ${structures ? "owned" : ""} ${candidate ? "tile--candidate" : active ? "tile--outside-picker" : ""} ${picked ? "tile--picked" : ""}"
       data-action="tile" data-value="${tile.id}" style="grid-area:${row}/${col};--tile-color:${palette.tile};--tile-ink:${palette.ink};--piece-color:${owner === null ? palette.tile : PIECES[owner]}"
       ${currentTile ? 'aria-current="location"' : ""}
-      aria-label="${tile.id}번 ${tile.name}${palette.name ? ", " + palette.name + " 그룹" : ""}${ownerText ? ", " + escapeText(ownerText) + " 소유, " + structures.label : ""}${events.length ? ", " + events.map(event => event.detail).join(", ") : ""}${occupants.length ? ", 말 " + occupants.map(({ index, name }) => `${index + 1}번 ${escapeText(name)}`).join(", ") : ""}${locationLabel ? ", " + locationLabel : ""}">
+      ${candidate ? `aria-pressed="${picked}"` : active ? 'aria-disabled="true" tabindex="-1"' : ""}
+      aria-label="${tile.id}번 ${tile.name}${palette.name ? ", " + palette.name + " 그룹" : ""}${ownerText ? ", " + escapeText(ownerText) + " 소유, " + structures.label : ""}${events.length ? ", " + events.map(event => event.detail).join(", ") : ""}${occupants.length ? ", 말 " + occupants.map(({ index, name }) => `${index + 1}번 ${escapeText(name)}`).join(", ") : ""}${locationLabel ? ", " + locationLabel : ""}${attackTarget ? ", 공격 대상" : ""}">
+      ${hasTurnLight ? '<span class="tile-turn-light" aria-hidden="true"></span>' : ""}
       ${locationLabel ? `<span class="tile-locator">${locationLabel}</span>` : ""}
+      ${attackTarget ? '<span class="tile-attack-tag">공격 대상</span>' : ""}
+      ${candidate ? `<span class="tile-pick-tag">${picked ? "선택됨" : "선택"}</span>` : ""}
       ${special ? `<span class="tile-icon" aria-hidden="true">${special[0]}</span>` : ""}
       <span class="tile-name">${tile.name}</span>
       ${caption ? `<span class="tile-meta">${escapeText(caption)}</span>` : ""}
-      ${structures ? `<span class="piece-row">${structures.pieces.map(miniature).join("")}</span>` : ""}
+      ${structures ? `<span class="piece-row tile-buildings" title="${structures.label}">
+        ${structures.pieces.map(miniature).join("")}
+        ${structures.pieces.length === 1 ? `<span class="tile-building-name">${structures.label}</span>` : ""}
+      </span>` : ""}
       ${eventBadges(events)}
     </button>`;
   }).join("");
   const pawns = [...occupantsByTile].map(([id, occupants]) => boardPawnAnchor(id, occupants)).join("");
   board.innerHTML = center + squares + pawns;
-}
-
-function options(items) {
-  return items.map(([id, label]) => `<option value="${id}">${escapeText(label)}</option>`).join("");
-}
-
-function citySelect(choices, label, id = "city-target") {
-  return `<label>${label}<select id="${id}">${options(choices.map(tile => [tile.id, tile.name]))}</select></label>`;
+  if (pickerScroll) board.querySelector(".city-picker-grid").scrollTop = pickerScroll;
 }
 
 function buildOptions(tile, immediate = false) {
@@ -863,7 +1146,7 @@ function buildOptions(tile, immediate = false) {
   if (!permitted.length) return "";
   return `<fieldset class="fields building-choices" style="--piece-color:${PIECES[acting()]}"><legend>건물 선택</legend>${permitted.map(item =>
     `<label class="building-choice"><input type="checkbox" data-building value="${item}">
-      ${miniature(MINIATURES[item])}<span><strong>${ITEMS[item]}</strong><small>${money(session.deeds[tile.id].costs[item])}</small></span>
+      <span class="miniature-well">${miniature(MINIATURES[item])}</span><span><strong>${ITEMS[item]}</strong><small>${money(session.deeds[tile.id].costs[item])}</small></span>
     </label>`).join("")}</fieldset>`;
 }
 
@@ -880,6 +1163,18 @@ function renderSetup() {
       const label = team ? `${index < 2 ? "초록 팀" : "테라코타 팀"} · ${index % 2 + 1}번` : `${index + 1}번 플레이어`;
       return `<label><span class="setup-player-label">${pawnIcon(index)}${label}</span><input name="name${index}" maxlength="18" placeholder="이름" value="${escapeText(name)}"></label>`;
     }).join("")}</div>
+    <fieldset><legend>게임 옵션</legend>
+      <label class="setup-switch"><input type="checkbox" name="allowTakeover" ${config.allowTakeover ? "checked" : ""} aria-describedby="takeover-help">
+        <span>강제 인수 허용</span></label>
+      <p id="takeover-help" class="setup-help">켜면 통행료를 낸 뒤 상대 일반도시의 인수를 선택할 수 있습니다.</p>
+      <label class="setup-switch"><input type="checkbox" name="allowAttackCards" ${config.allowAttackCards ? "checked" : ""}><span>공격 포춘카드 허용</span></label>
+      <label class="setup-switch"><input type="checkbox" name="monopolyVictory" ${config.monopolyVictory ? "checked" : ""}><span>독점 즉시 승리</span></label>
+      <div class="time-setup"><label class="setup-switch"><input type="checkbox" name="useTimeLimit" ${config.useTimeLimit ? "checked" : ""}><span>제한 시간 사용</span></label>
+        <select name="timeLimitMinutes" aria-label="제한 시간" ${config.useTimeLimit ? "" : "disabled"}>
+          ${TIME_LIMIT_CHOICES.map(minutes => `<option value="${minutes}" ${minutes === config.timeLimitMinutes ? "selected" : ""}>${minutes}분</option>`).join("")}
+        </select></div>
+    </fieldset>
+    <p class="setup-cash">시작 자금 <strong>${team ? "팀당" : "1인당"} ${money(STARTING_CASH)}</strong></p>
     <button class="button primary full" type="submit">게임 시작</button>
   </form><section class="panel"><h3>플레이 준비</h3><p>주사위 굴리기 버튼이나 스페이스바를 누르세요. 말이 도착하면 그 칸에서 할 행동을 직접 선택합니다.</p></section>`;
 }
@@ -901,7 +1196,6 @@ function rollPanel() {
   return `<h3>${pawn.jail ? "무인도" : "주사위"}</h3>
     <p>${pawn.jail ? `남은 대기 ${pawn.jail}회. 두 눈이 같으면 탈출합니다.` : "주사위를 굴리면 나온 눈의 합만큼 이동합니다."}</p>
     ${button("주사위 굴리기", "throwDice", "", "primary full")}
-    <p class="shortcut"><kbd>스페이스바</kbd>로도 굴릴 수 있어요.</p>
     ${pawn.jail ? `<div class="action-grid">
       ${button("이번 차례 대기", "wait")}
       ${button("보석금 20만", "bail", "", "", funds() < TAX)}
@@ -948,10 +1242,9 @@ function landPanel() {
       ? (session.deck.length ? Array.from({ length: Math.min(3, session.deck.length) }, (_, index) => button(`◇ 카드 ${index + 1}`, "draw", index, "primary")).join("") : button("카드 다시 섞어 뽑기", "draw", -1, "primary"))
       : button("처리 완료", "skip")}</div>`;
   } else if (tile.kind === "host") {
-    const choices = owned(acting());
-    body = choices.length ? `<div class="fields">${citySelect(choices, "개최할 내 도시")}</div>
-      <div class="action-grid">${button("10만 내고 개최", "host", "", "primary", funds() < TRAVEL_FEE)}${button("건너뛰기", "skip")}</div>`
-      : `<p>개최할 도시가 없습니다.</p>${button("처리 완료", "skip")}`;
+    body = hostableCities().length ? `${cityPickHint()}
+      <div class="action-grid">${button("10만 내고 개최", "host", "", "primary", funds() < TRAVEL_FEE || !pickedCity())}${button("건너뛰기", "skip")}</div>`
+      : `<p>개최할 수 있는 도시가 없습니다.</p>${button("처리 완료", "skip")}`;
   } else if (tile.kind === "travel") {
     body = `<p>10만 마블을 내면 다음 차례에 원하는 칸으로 이동합니다.</p><div class="action-grid">
       ${button("여행 예약", "reserve", "", "primary", funds() < TRAVEL_FEE)}${button("건너뛰기", "skip")}</div>`;
@@ -961,8 +1254,8 @@ function landPanel() {
     body = '<p>게임판 중앙에서 동전의 앞뒷면을 고르세요. 최대 세 번 연속 도전할 수 있습니다.</p>';
   } else if (tile.kind === "start") {
     const choices = owned(acting()).filter(other => other.kind === "city");
-    body = choices.length ? `<p>내 도시 한 곳에 건설할 수 있습니다.</p><div class="fields">${citySelect(choices, "건설할 도시")}</div>
-      <div class="action-grid">${button("도시 선택", "chooseBuild", "", "primary")}${button("건너뛰기", "skip")}</div>` : button("처리 완료", "skip");
+    body = choices.length ? `<p>내 도시 한 곳에 건설할 수 있습니다.</p>${cityPickHint()}
+      <div class="action-grid">${button("건설할 도시 확정", "chooseBuild", "", "primary", !pickedCity())}${button("건너뛰기", "skip")}</div>` : button("처리 완료", "skip");
   }
   return `<h3>${tile.name}</h3>${body}`;
 }
@@ -1026,17 +1319,17 @@ function cardPanel() {
     return `${fortuneFace(session.card)}<p>${escapeText(seat(owner).name)}의 ${tiles[target].name} · 방어 여부를 선택하세요.</p>
       <div class="action-grid">${heldButton(owner, "primary")}${button("방어 없이 적용", "unblocked")}</div>`;
   }
+  const slots = citySlots();
+  if (!activeCitySlot(slots)) return `<h3>${title}</h3><p>선택 가능한 도시가 없습니다.</p>${button("카드 반납", "noTarget")}`;
   const gift = session.card === "give";
-  const swap = session.card === "swap";
-  const ours = owned(acting()).filter(tile => !estate(tile.id).buildings.includes(4));
   const organize = session.card === "organize";
-  const choices = gift || organize ? owned(acting()) : legalTargets(session.card);
-  if (!choices.length || (swap && !ours.length)) return `<h3>${title}</h3><p>선택 가능한 도시가 없습니다.</p>${button("카드 반납", "noTarget")}`;
-  return `<h3>${title}</h3><p>${instructions}</p><div class="fields">${citySelect(choices, gift ? "기부할 도시" : "대상 도시")}
-    ${swap ? citySelect(ours, "교환할 내 도시", "own-city") : ""}
-    ${gift ? `<label>받을 상대<select id="account-target">${options(session.accounts.flatMap((account, index) =>
-      index !== acting() && account.alive ? [[index, account.name]] : []))}</select></label>` : ""}
-    </div>${button("대상 확인", "attack", "", "primary", organize && funds() < TRAVEL_FEE)}`;
+  const recipient = session.giftRecipient ?? otherAccounts()[0];
+  const players = gift ? `<p>받을 상대</p><div class="action-grid">${otherAccounts().map(index =>
+    button(seat(index).name, "giftRecipient", index, index === recipient ? "pick-recipient--active" : "")).join("")}</div>` : "";
+  const disabled = slots.some(slot => !pickedCity(slot.key, slots)) || (organize && funds() < TRAVEL_FEE);
+  return `<h3>${title}</h3><p>${instructions}</p>${cityPickHint()}${players}
+    <div class="action-grid">${button("선택한 도시 확정", "attack", "", "primary", disabled)}</div>`;
+
 }
 
 function turnPanel() {
@@ -1050,8 +1343,8 @@ function turnPanel() {
       ${button(`${tiles[session.target].name}(으)로 이동`, "move", session.target, "primary")}`;
   }
   if (phase === "travel") {
-    return `<h3>여행 목적지 선택</h3><p>보드에서 원하는 도착 칸을 눌러 이동하세요.</p>
-      <div class="fields">${citySelect(tiles.filter(other => other.id !== current().pos), "목적지")}</div>${button("선택한 칸으로 이동", "travelMove", "", "primary")}`;
+    return `<h3>여행 목적지 선택</h3>${cityPickHint()}
+      ${button("선택한 칸으로 이동", "travelMove", "", "primary", !pickedCity())}`;
   }
   if (phase === "salary") {
     return `<h3>출발지 월급</h3><p>출발지를 지난 차례의 월급을 정산합니다.</p><div class="action-grid">
@@ -1070,7 +1363,7 @@ function turnPanel() {
       ${heldAction(acting()) ? `<div class="action-grid">${heldButton(acting())}</div>` : ""}`;
   }
   if (phase === "offer") {
-    const eligible = tile.kind === "city" && !estate(tile.id).buildings.includes(4) && session.moveSource !== "hostTour";
+    const eligible = canTakeOver(tile);
     const cost = eligible ? sumDeed(tile.id, "takeovers") : 0;
     return `<h3>${eligible ? "인수 선택" : "정산 완료"}</h3>${eligible ? `<p>${tile.name} 인수비 ${money(cost)}</p>` : ""}
       <div class="action-grid">${eligible ? button("인수 확정", "take", tile.id, "primary", funds() < cost) : ""}
@@ -1084,24 +1377,26 @@ function turnPanel() {
   }
   if (["card", "cardTarget", "defend"].includes(phase)) return cardPanel();
   if (phase === "won") {
-    return `<h3>게임 종료</h3><p>${session.winners.map(([name, reason]) => escapeText(`${name} · ${reason}`)).join("<br>")}</p>`;
+    return `<h3>${session.timeExpired ? "제한 시간 종료" : "게임 종료"}</h3><p>${session.winners.map(([name, reason]) => escapeText(`${name} · ${reason}`)).join("<br>")}</p>`;
   }
   return `<h3>턴 마무리</h3><p>${session.extra ? "더블입니다. 다시 굴리거나 차례를 넘기세요." : "이번 차례의 처리를 마쳤습니다."}</p>
     <div class="action-grid">${session.extra ? button("한 번 더 굴리기", "throwDice", "", "primary") : ""}
-    ${button("다음 사람에게 넘기기", "next", "", session.extra ? "" : "primary")}${button("승리 조건 확인", "victory")}</div>
-    <p class="shortcut"><kbd>스페이스바</kbd>로 다음 사람에게 넘길 수 있어요.</p>`;
+    ${button("다음 사람에게 넘기기", "next", "", session.extra ? "" : "primary")}${button("승리 조건 확인", "victory")}</div>`;
 }
 
 function renderSeats() {
-  const positions = session?.players.length === 2 ? ["bottom", "top"]
-    : session?.players.length === 3 ? ["bottom", "left", "right"] : ["bottom", "left", "top", "right"];
-  const assignments = Object.fromEntries(positions.map((position, index) => [position, session?.order[index]]));
+  const positions = session?.players.length === 2 ? ["top", "bottom"]
+    : session?.players.length === 3 ? ["top", "right", "left"] : ["top", "right", "bottom", "left"];
+  const assignments = Object.fromEntries(positions.map((position, index) => [position, session ? index : undefined]));
   document.querySelector("#player-table").classList.toggle("player-table--seated", Boolean(session));
   for (const position of ["top", "left", "right", "bottom"]) {
     const element = document.querySelector("#seat-" + position);
     const index = assignments[position];
+    const previousHand = element.querySelector(".deed-hand");
+    const scroll = previousHand ? [previousHand.scrollLeft, previousHand.scrollTop] : null;
     element.hidden = index === undefined;
     element.innerHTML = index === undefined ? "" : seatPanel(index);
+    if (scroll) element.querySelector(".deed-hand")?.scrollTo(...scroll);
   }
 }
 
@@ -1110,7 +1405,7 @@ function ownedDeedCard(tile) {
   const structures = development(tile, property);
   const city = tile.kind === "city";
   const rate = city ? sumDeed(tile.id, "tolls") : TOURIST_TOLLS[level(tile)];
-  const color = city ? GROUPS[tile.group].tile : tile.kind === "island" ? "#acdcd1" : "#efc0b9";
+  const color = city ? GROUPS[tile.group].tile : TOURIST_PALETTE[tile.kind].tile;
   return `<button type="button" class="deed-card" data-action="deed" data-value="${tile.id}" style="--deed-color:${color}"
     aria-label="${tile.name} 증서, ${structures.label}, 기본 통행료 ${money(rate)}">
     <span class="deed-card-title"><strong>${tile.name}</strong><small>소유 증서</small></span>
@@ -1120,25 +1415,35 @@ function ownedDeedCard(tile) {
   </button>`;
 }
 
+function deedHand(account) {
+  const groups = DEED_GROUPS.map(({ label, color, cities }) => {
+    const properties = cities.filter(tile => estate(tile.id).owner === account);
+    if (!properties.length) return "";
+    const complete = properties.length === cities.length;
+    const count = `${properties.length}/${cities.length}`;
+    return `<section class="deed-group ${complete ? "deed-group--complete" : ""}" aria-label="${label} ${count}" style="--deed-group-color:${color}">
+      <span class="deed-group-label"><strong>${label}</strong><span>${count}</span>${complete ? '<span aria-hidden="true">✓</span>' : ""}</span>
+      <ul class="deed-group-cards">${properties.map(tile => `<li>${ownedDeedCard(tile)}</li>`).join("")}</ul>
+    </section>`;
+  }).join("");
+  return groups ? `<div class="deed-hand">${groups}</div>` : '<p class="seat-empty">소유 증서 없음</p>';
+}
+
 function seatPanel(index) {
   const player = session.players[index];
   const account = seat(player.account);
-  const properties = owned(player.account);
   const active = index === playerIndex() && session.phase !== "won";
-  const assetList = properties.length
-    ? `<ul class="deed-hand">${properties.map(tile => `<li>${ownedDeedCard(tile)}</li>`).join("")}</ul>`
-    : '<p class="seat-empty">소유 증서 없음</p>';
   const displayedCard = account.held ? `<button type="button" class="held-card" data-action="fortune" data-value="${player.account}"
     aria-label="${escapeText(account.name)}의 보관 포춘카드: ${cards[account.held][0]}">${fortuneFace(account.held, true)}</button>
     ${heldAction(player.account) ? `<div class="held-action">${heldButton(player.account)}</div>` : ""}`
     : "";
-  return `<section class="seat-card ${active ? "seat-card--active" : ""}" style="--seat-color:${PIECES[index]};--piece-color:${PIECES[player.account]}">
+  return `<section class="seat-card ${active ? "seat-card--active" : ""}" data-effect-player="${index}" style="--seat-color:${PIECES[index]};--piece-color:${PIECES[player.account]}">
     <div class="seat-identity"><header class="seat-heading">${pawnIcon(index, player.name)}<span><strong>${escapeText(player.name)}</strong>
     ${session.team ? `<small>${escapeText(account.name)} 공동 자산</small>` : ""}</span>
     ${active ? '<span class="seat-turn">차례</span>' : ""}</header>
     <div class="seat-balance">${account.alive ? money(account.cash) : "파산"}
       ${actionFeedback?.deltas[player.account] ? `<small class="balance-delta ${actionFeedback.deltas[player.account] > 0 ? "balance-delta--gain" : "balance-delta--loss"}">${actionFeedback.deltas[player.account] > 0 ? "+" : "−"}${money(Math.abs(actionFeedback.deltas[player.account]))}</small>` : ""}</div>
-    </div>${assetList}${displayedCard ? `<div class="seat-fortune">${displayedCard}</div>` : ""}
+    </div>${deedHand(player.account)}${displayedCard ? `<div class="seat-fortune">${displayedCard}</div>` : ""}
   </section>`;
 }
 
@@ -1151,32 +1456,45 @@ function renderHistory() {
 }
 
 function render() {
+  if (!actionFeedback) actionEffects?.replaceChildren();
   renderSeats();
   renderBoard();
   document.querySelector("#game-mode-label").textContent = session ? (session.team ? "4인 · 2:2 팀전" : `${session.players.length}인 · 개인전`) : "개인전 · 2:2 팀전";
   document.querySelector("#reset-button").hidden = !session;
   if (!session) {
     sidebar.innerHTML = renderSetup();
+    markSpaceAction();
+    refreshClock();
     return;
   }
   const pawn = current();
   sidebar.innerHTML = `<section class="panel"><p class="eyebrow">차례 ${session.turn} · ${escapeText(tiles[pawn.pos].name)}</p>
     <h2 class="turn-player">${pawnIcon(playerIndex())} ${escapeText(pawn.name)}</h2>
     <p class="piece-info">${session.team ? escapeText(seat(acting()).name) + " · " : ""}${pawn.laps + 1}번째 바퀴 · <strong>${money(funds())}</strong></p>
-    <div aria-live="polite" aria-atomic="true">${session.phase === "roll" || session.lastRoll || diceMotion ? diceDisplay() : ""}
-    ${actionFeedback ? `<p class="action-confirmation">${actionFeedback.label} · ${money(actionFeedback.amount)}<small>${escapeText(actionFeedback.path)}</small></p>` : ""}
+    <div id="turn-controls" aria-live="polite" aria-atomic="true">${session.phase === "roll" || session.lastRoll || diceMotion ? diceDisplay() : ""}
+    ${actionFeedback ? `<p class="action-confirmation action-confirmation--${actionFeedback.kind}">${actionFeedback.label}${actionFeedback.amount === null ? "" : ` · ${money(actionFeedback.amount)}`}
+      ${[actionFeedback.path, ...actionFeedback.ownershipPaths].map(line => `<small>${escapeText(line)}</small>`).join("")}</p>` : ""}
     ${message ? `<p class="warning">${escapeText(message)}</p>` : ""}${turnPanel()}</div></section>
     ${renderHistory()}`;
+  markSpaceAction();
+  refreshClock();
 }
 
 function mutate(callback, action, id) {
+  if (finishElapsedGame()) {
+    render();
+    return;
+  }
   const before = session ? structuredClone(session) : null;
+  const lastFeedback = actionFeedback;
   message = "";
   try {
     const changed = callback();
     if (changed !== false) {
       previous = before;
       actionFeedback = gameActionFeedback(action, id, before);
+      if (before && session.monopolyVictory !== false && session.phase !== "won" &&
+          purchasable.some(tile => before.estates[tile.id].owner !== estate(tile.id).owner)) announceVictory(false, true);
       persist();
     }
   } catch (error) {
@@ -1184,6 +1502,7 @@ function mutate(callback, action, id) {
     message = error.message || "처리할 수 없습니다.";
   }
   render();
+  if (actionFeedback && actionFeedback !== lastFeedback) playActionFeedback(actionFeedback);
 }
 
 function canThrowDice() {
@@ -1252,6 +1571,9 @@ function tollAction(id, applyCard) {
 }
 
 const actions = {
+  pickCity,
+  pickSlot: key => { if (citySlots().some(slot => slot.key === key)) session.pickSlot = key; },
+  giftRecipient: id => { if (session.phase === "cardTarget" && session.card === "give" && otherAccounts().includes(id)) session.giftRecipient = id; },
   useFortune: activateHeld,
   move: manualMove,
   travelMove: () => manualMove(selectCity().id),
@@ -1293,6 +1615,10 @@ const actions = {
 document.addEventListener("click", event => {
   const control = event.target.closest("button[data-action]");
   if (!control || control.disabled || diceMotion || coinMotion) return;
+  if (finishElapsedGame()) {
+    render();
+    return;
+  }
   const { action, value } = control.dataset;
   const id = Number(value);
 
@@ -1309,8 +1635,10 @@ document.addEventListener("click", event => {
     return;
   }
   if (action === "tile") {
-    if (session?.phase === "move" && session.target === id) mutate(() => manualMove(id));
-    else if (session?.phase === "travel" && id !== current().pos) mutate(() => manualMove(id));
+    const slot = activeCitySlot(citySlots());
+    if (slot) {
+      if (slot.choices.some(tile => tile.id === id)) mutate(() => pickCity(id));
+    } else if (session?.phase === "move" && session.target === id) mutate(() => manualMove(id));
     else openTile(id);
     return;
   }
@@ -1347,29 +1675,45 @@ document.addEventListener("click", event => {
     render();
     return;
   }
-  if (session && session.phase !== "won" && actions[action]) mutate(() => actions[action](id), action, id);
+  if (session && session.phase !== "won" && actions[action]) mutate(() => actions[action](action === "pickSlot" ? value : id), action, id);
 });
+
+dialog.addEventListener("close", markSpaceAction);
 
 document.addEventListener("keydown", event => {
   if ((event.code !== "Space" && event.key !== " ") || event.repeat || event.isComposing) return;
-  if (!session || diceMotion || coinMotion || dialog.open) return;
+  if (!session || diceMotion || coinMotion) return;
+  if (finishElapsedGame()) {
+    event.preventDefault();
+    render();
+    return;
+  }
   if (event.target.closest("input, select, textarea, [contenteditable], a, summary, button")) return;
-  if (session.phase === "done") {
+  const action = spaceActionButton();
+  if (action) {
     event.preventDefault();
-    mutate(next);
-  } else if (canThrowDice()) {
-    event.preventDefault();
-    void throwDice();
+    action.click();
   }
 });
+
+function readSetup(form) {
+  const data = new FormData(form);
+  config.names = config.names.map((name, index) => String(data.get("name" + index) ?? name));
+  config.mode = String(data.get("mode"));
+  config.count = Number(data.get("count") ?? config.count);
+  config.allowTakeover = data.has("allowTakeover");
+  config.allowAttackCards = data.has("allowAttackCards");
+  config.monopolyVictory = data.has("monopolyVictory");
+  config.useTimeLimit = data.has("useTimeLimit");
+  const minutes = Number(data.get("timeLimitMinutes"));
+  if (TIME_LIMIT_CHOICES.includes(minutes)) config.timeLimitMinutes = minutes;
+}
 
 document.addEventListener("change", event => {
   const field = event.target;
   if (field.form?.id !== "setup") return;
-  const data = new FormData(field.form);
-  config.names = config.names.map((name, index) => String(data.get("name" + index) ?? name));
-  config.mode = String(data.get("mode"));
-  config.count = Number(data.get("count") ?? config.count);
+  readSetup(field.form);
+  if (field.name === "useTimeLimit") field.form.elements.timeLimitMinutes.disabled = !config.useTimeLimit;
   if (["mode", "count"].includes(field.name)) render();
 });
 
@@ -1377,8 +1721,7 @@ document.addEventListener("submit", event => {
   const form = event.target;
   if (form.id !== "setup" || diceMotion) return;
   event.preventDefault();
-  const data = new FormData(form);
-  config.names = config.names.map((name, index) => String(data.get("name" + index) ?? name));
+  readSetup(form);
   mutate(() => { session = createGame(config); });
 });
 
@@ -1391,6 +1734,6 @@ document.querySelector("#reset-button").addEventListener("click", () => !diceMot
 
 document.querySelector("#pawn-legend").innerHTML = PIECES.map((_, index) => pawnIcon(index)).join("");
 document.querySelector("#building-legend").innerHTML = MINIATURES.map((kind, index) =>
-  `<span>${miniature(kind)}${index === 0 ? "소유 깃발" : ITEMS[index]}</span>`).join("");
+  `<span><span class="miniature-well">${miniature(kind)}</span>${index === 0 ? "소유 깃발" : ITEMS[index]}</span>`).join("");
 
 render();
