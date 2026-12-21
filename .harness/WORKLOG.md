@@ -1,5 +1,31 @@
 # 작업 인계 기록
 
+### 2026-12-21 · Codex · 실물 증서·플레이어 자리·이벤트 표시
+
+- 완료: 실물 증서 기준의 가격과 저장 게임 업데이트를 구현했다. 게임판 사방의 플레이어 자리, 도시 이벤트 배지, 짙은 테이블 테마와 좁은 화면 레이아웃을 추가했다.
+- 검증: 작성 세션에서 ui-publisher 지침으로 시각 위계와 반응형 코드를 검토했다. Node에서 증서 금액, 저장 이전, 팀별 자리, 복수 이벤트와 정산, 기존 주사위 흐름을 확인했다.
+- 미해결: 브라우저 360px·1280px 렌더링은 로컬 파일 제한으로 확인하지 못했다. 시드니 땅 매각비는 사진이 잘려 4만 마블을 적용했다. → CONTEXT 반영
+
+### 2026-12-21 · Codex · 보드 아트 및 색상 반영
+
+- 완료: `assets/board-town.webp`를 내장 ImageGen으로 생성하고 보드 중앙과 모서리 칸에 적용했다. 도시 색상 그룹과 시각 표현을 연결했다.
+- 검증: 일반도시 18곳·8개 색상 그룹의 구성과 색 대비, 이미지 형식, 소유 표시와 주요 게임 흐름을 확인했다. 로컬 브라우저 화면 확인은 남아 있다.
+- 이미지 프롬프트: `Asset type: square board-center illustration for an original Korean family property tabletop game. Create a premium hand-painted isometric miniature city diorama with a winding ivory board-game road connecting colorful neighborhoods and a turquoise bay. The small-scale buildings are saturated jade, ultramarine, coral, lime, golden orange, and lavender, with 3D sculpted resin depth, warm tabletop lighting, botanical details, and expressive shadows. Concentrate scenery across the lower 65 percent and around the side edges. Keep the upper center dark deep teal and visually calm for a live Korean title overlay. Distinct original architecture, an editorial collectible board-game aesthetic, edge-to-edge artwork. No text, letters, numbers, logos, borders, property tiles, labels, UI, trademarks, or recreations of any existing game. Square 1:1.`
+
+### 2026-12-21 · Codex · 한바퀴 로컬 구현
+
+- 완료: 개인전 2~4인과 4인 2:2 팀전, 직접 입력·이동·구매, 금액 정산, 카드, 증서 편집, 특수 칸, 파산과 독점 승리를 구현했다.
+- 검증: Node에서 게임판 생성, 개인전과 팀전, 거래와 공유 잔액, 더블과 무인도, 세계여행, 카드와 승패, 저장 복원을 확인했다. 브라우저의 로컬 파일 제한으로 실제 화면 플레이는 확인하지 못했다.
+- 미해결: 브라우저에서 가족 플레이테스트가 남아 있다. → CONTEXT 반영
+- 다음 단계: 같은 기기에서 실제 플레이하며 모바일 화면과 턴 안내를 확인한다.
+
+### 2026-12-21 · Codex · 최종 게임 규칙 확정
+
+- 완료: 첨부 설명서와 사용자의 보완 규칙을 우선순위에 따라 문서화했다. 팀 공동 정산과 세부 턴 예외, 거래 금액의 실물 도시증서 입력 기준을 확정했다.
+- 검증: 주요 예외 조항과 정산 예시가 문서 전반에 일관되게 반영됐는지 확인했다. 플레이테스트는 진행하지 않았다.
+- 미해결: 전체 도시증서 데이터와 게임 실행 환경은 프로젝트 현황을 참조한다. → CONTEXT 반영
+- 다음 단계: 구현 요청 시 최종 규칙을 기준으로 수동 진행과 금액 계산의 화면 입력·상태를 설계한다.
+
 ### 2026-12-21 · Codex · 사진 기준 기본 룰 재정리
 
 - 완료: 이전 초안과 첨부 설명서의 차이, 칸별 처리, 승리·파산, 수동 턴과 자동 정산 흐름을 정리했다.
