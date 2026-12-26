@@ -181,6 +181,8 @@ function spaceActionButton() {
   const controls = board.querySelector("#turn-controls");
   if (!controls) return null;
   if (session.phase === "done") return controls.querySelector(`button[data-action="${session.extra ? "throwDice" : "next"}"]:enabled`);
+  // 통행료를 낸 뒤 연달아 눌러도 인수되지 않게 한다.
+  if (session.phase === "offer") return controls.querySelector('button[data-action="skip"]:enabled');
   const primary = controls.querySelectorAll("button.primary[data-action]");
   if (primary.length) return primary.length === 1 && !primary[0].disabled ? primary[0] : null;
   const choices = controls.querySelectorAll('button[data-action]:enabled:not(.danger):not([data-action="deed"]):not([data-action="sell"])');
@@ -1263,7 +1265,7 @@ function offerWindow(tile) {
   const cost = sumDeed(tile.id, "takeovers");
   return { style: "deed-window", body: `${deedSheet(tile, { title: `${withParticle(tile.name, "을", "를")} 인수할까요?`, focus: "takeovers" })}
     ${windowFoot(amountLine("인수하면 받는 통행료", short(projectedToll(tile, [])), "amount-line--earn") + balanceLines(cost),
-      button(`${short(cost)} 내고 인수`, "take", tile.id, "primary", funds() < cost) + button("인수하지 않기", "skip"))}` };
+      button(`${short(cost)} 내고 인수`, "take", tile.id, "even", funds() < cost) + button("인수하지 않기", "skip", "", "even"))}` };
 }
 
 function coinWindow() {
