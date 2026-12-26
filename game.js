@@ -9,6 +9,8 @@ const TOURIST_PRICE = 100_000;
 const TOURIST_RESALE = 50_000;
 const MAX_BOOST = 5;
 const PIECES = ["#1f7a50", "#c0482f", "#2f63b8", "#7b3fa0"];
+const TEAM_PIECES = ["#1f7a50", "#d01f2e"];
+const TEAM_NAMES = ["초록 팀", "빨강 팀"];
 const PORTRAITS = [
   "./assets/traveler-1-green.webp",
   "./assets/traveler-2-terracotta.webp",
@@ -154,7 +156,7 @@ let deedView = null;
 let shownWindow = "";
 let config = {
   mode: "solo", count: 4, allowTakeover: true, allowAttackCards: true,
-  useTimeLimit: false, timeLimitMinutes: 20, monopolyVictory: true, names: ["", "", "", ""],
+  useTimeLimit: false, timeLimitMinutes: 20, monopolyVictory: true, names: ["", "", "", ""], teamNames: ["", ""],
 };
 
 function isProperty(tile) {
@@ -247,6 +249,7 @@ function restoreSession() {
     if (!current) {
       try { localStorage.setItem("hanbakwi-session-v1", JSON.stringify(saved)); } catch { /* Continue with migrated data in memory. */ }
     }
+    if (saved.team && saved.accounts[1].name === "테라코타 팀") saved.accounts[1].name = TEAM_NAMES[1];
     return saved;
   } catch {
     return null;
@@ -289,7 +292,7 @@ function createGame(settings) {
     name: name.trim() || `플레이어 ${index + 1}`, account: team ? (index < 2 ? 0 : 1) : index,
     pos: 0, laps: 0, jail: 0, travel: false,
   }));
-  const accounts = (team ? ["초록 팀", "테라코타 팀"] : players.map(player => player.name)).map(name => ({
+  const accounts = (team ? TEAM_NAMES.map((name, index) => settings.teamNames?.[index]?.trim() || name) : players.map(player => player.name)).map(name => ({
     name, cash: STARTING_CASH, alive: true, held: null,
   }));
   const minutes = TIME_LIMIT_CHOICES.includes(settings.timeLimitMinutes) ? settings.timeLimitMinutes : TIME_LIMIT_CHOICES[0];
@@ -1066,10 +1069,12 @@ async function flipCoin(guess, outcome = Math.floor(Math.random() * 2)) {
 }
 
 const ORDINALS = ["첫", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열"];
-const tokenColor = index => PIECES[session ? session.players[index].account : config.mode === "team" ? Number(index > 1) : index];
+const accountColor = account => ((session ? session.team : config.mode === "team") ? TEAM_PIECES : PIECES)[account];
+const tokenColor = index => accountColor(session ? session.players[index].account : config.mode === "team" ? Number(index > 1) : index);
+const setupTeamName = team => config.teamNames[team].trim() || TEAM_NAMES[team];
 const paint = (tile, owner = null) => {
   const { tile: ground, ink } = tilePalette(tile);
-  return `--g:${ground};--gi:${ink};${owner === null ? "" : `--own:${PIECES[owner]};`}`;
+  return `--g:${ground};--gi:${ink};${owner === null ? "" : `--own:${accountColor(owner)};`}`;
 };
 
 function short(amount) {
@@ -1097,7 +1102,7 @@ function pawnIcon(index, name, state = "") {
 }
 
 function ownerChip(owner) {
-  return `<span class="chip">${session.team ? seat(owner).name[0] : owner + 1}</span>`;
+  return `<span class="chip">${session.team ? [...seat(owner).name][0] : owner + 1}</span>`;
 }
 
 function tilePalette(tile) {
@@ -1159,7 +1164,7 @@ function deedSheet(tile, { title = "", permitted = null, focus = "tolls" } = {})
   const kind = { city: "도시증서", island: "섬 관광지 증서", beach: "해변 관광지 증서" }[tile.kind];
   const band = title ? `<b class="sheet-title">${pawnIcon(playerIndex())}<span>${title}</span><small>${kind} · ${lapLabel()}</small></b>`
     : `<b>${tile.name}<small>${kind}</small></b>`;
-  return `<div class="sheet" style="${paint(tile)}--own:${PIECES[owner ?? (session ? acting() : 0)]}">${band}
+  return `<div class="sheet" style="${paint(tile)}--own:${accountColor(owner ?? (session ? acting() : 0))}">${band}
     <table><thead><tr><td></td>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
@@ -1527,7 +1532,7 @@ function turnWindow(due) {
 const byWealth = reason => reason === "재산" || reason === "잔액";
 
 function standingsTable() {
-  const rows = standings().map(({ id, name, alive, rank, cash, estates, total }) => `<tr class="${alive && rank === 1 ? "first" : ""}" style="--own:${PIECES[id]}">
+  const rows = standings().map(({ id, name, alive, rank, cash, estates, total }) => `<tr class="${alive && rank === 1 ? "first" : ""}" style="--own:${accountColor(id)}">
     <th scope="row">${alive ? `${rank}위` : "파산"}</th><td>${ownerChip(id)}${escapeText(name)}</td>
     <td>${short(cash)}</td><td>${short(estates)}</td><td>${short(total)}</td></tr>`).join("");
   return `<table class="standings"><thead><tr><td></td><td></td><th scope="col">현금</th><th scope="col">땅과 건물</th><th scope="col">합계</th></tr></thead><tbody>${rows}</tbody></table>
@@ -1670,11 +1675,13 @@ function renderSetup() {
   const team = config.mode === "team";
   const choice = (name, value, label, checked) => `<label class="choice"><input type="radio" name="${name}" value="${value}" ${checked ? "checked" : ""}>${label}</label>`;
   const option = (name, label) => `<label class="choice"><input type="checkbox" name="${name}" ${config[name] ? "checked" : ""}>${label}</label>`;
+  const nameField = (name, index) => `<label>${pawnIcon(index)}<input name="name${index}" maxlength="18" placeholder="${index + 1}번 이름" aria-label="${index + 1}번 이름${team ? `, ${escapeText(setupTeamName(Number(index > 1)))}` : ""}" value="${escapeText(name)}"></label>`;
+  const teamField = index => `<label class="team-name" style="--c:${TEAM_PIECES[index]}"><input name="team${index}" maxlength="8" placeholder="${TEAM_NAMES[index]}" aria-label="${index * 2 + 1}번과 ${index * 2 + 2}번의 팀 이름" value="${escapeText(config.teamNames[index])}"></label>`;
+  const names = config.names.slice(0, team ? 4 : config.count).map(nameField);
   return `<form id="setup"><h2>새 게임</h2>
     <div class="setup-side"><div class="choices">${choice("mode", "solo", "개인전", !team)}${choice("mode", "team", "2:2 팀전", team)}</div>
       ${team ? "" : `<div class="choices">${[2, 3, 4].map(count => choice("count", count, `${count}명`, count === config.count)).join("")}</div>`}
-      <div class="names">${config.names.slice(0, team ? 4 : config.count).map((name, index) =>
-        `<label>${pawnIcon(index)}<input name="name${index}" maxlength="18" placeholder="${index + 1}번 이름" aria-label="${index + 1}번 이름${team ? (index < 2 ? ", 초록 팀" : ", 테라코타 팀") : ""}" value="${escapeText(name)}"></label>`).join("")}</div></div>
+      <div class="names ${team ? "names--team" : ""}">${(team ? [teamField(0), names[0], names[1], teamField(1), names[2], names[3]] : names).join("")}</div></div>
     <div class="setup-side">${option("allowTakeover", "강제 인수 허용")}${option("allowAttackCards", "공격 포춘카드 허용")}${option("monopolyVictory", "독점 즉시 승리")}
       <div class="choices">${option("useTimeLimit", "제한 시간")}<select name="timeLimitMinutes" aria-label="제한 시간" ${config.useTimeLimit ? "" : "disabled"}>
         ${TIME_LIMIT_CHOICES.map(minutes => `<option value="${minutes}" ${minutes === config.timeLimitMinutes ? "selected" : ""}>${minutes}분</option>`).join("")}</select></div></div>
@@ -1725,7 +1732,7 @@ function heldCard(player) {
 function seatPanel(element, index, due, roomy) {
   element.style.setProperty("--c", tokenColor(index));
   if (!session) {
-    element.innerHTML = `<div class="who">${pawnIcon(index)}<strong>${index + 1}번</strong><small>${config.mode === "team" ? (index < 2 ? "초록 팀" : "테라코타 팀") : "준비"}</small></div>`;
+    element.innerHTML = `<div class="who">${pawnIcon(index)}<strong>${index + 1}번</strong><small>${config.mode === "team" ? escapeText(setupTeamName(Number(index > 1))) : "준비"}</small></div>`;
     return;
   }
   const player = session.players[index];
@@ -1740,7 +1747,7 @@ function seatPanel(element, index, due, roomy) {
   element.dataset.effectPlayer = index;
   element.setAttribute("aria-label", `${player.name} 자리`);
   element.innerHTML = `<div class="who">${pawnIcon(index, player.name)}<strong title="${escapeText(player.name)}"><span>${escapeText(player.name)}</span>${active ? "<em>차례</em>" : ""}</strong>
-    <small>${session.team ? `${escapeText(account.name)} 공동 자산` : `도시 ${deeds.length}곳`}</small>
+    <small>${session.team ? `${escapeText(account.name)} 공동` : `도시 ${deeds.length}곳`}</small>
     <span class="cash">${account.alive ? number.format(account.cash) : "파산"}${delta ? `<span class="delta ${delta > 0 ? "delta--gain" : ""}">${delta > 0 ? "+" : "−"}${short(Math.abs(delta))}</span>` : ""}</span></div>
     <div class="deeds ${deeds.length > roomy ? "deeds--many" : ""}" style="--columns:${Math.ceil(deeds.length / 2)}">${deeds.map(tile => ownedDeed(tile, receives ? due.tile.id : null)).join("")}</div>
     ${account.alive ? heldCard(player) : ""}`;
@@ -2180,6 +2187,7 @@ document.addEventListener("keydown", event => {
 function readSetup(form) {
   const data = new FormData(form);
   config.names = config.names.map((name, index) => String(data.get("name" + index) ?? name));
+  config.teamNames = config.teamNames.map((name, index) => String(data.get("team" + index) ?? name));
   config.mode = String(data.get("mode"));
   config.count = Number(data.get("count") ?? config.count);
   config.allowTakeover = data.has("allowTakeover");
@@ -2204,6 +2212,7 @@ document.addEventListener("change", event => {
   readSetup(field.form);
   if (field.name === "useTimeLimit") field.form.elements.timeLimitMinutes.disabled = !config.useTimeLimit;
   if (["mode", "count"].includes(field.name)) render();
+  else if (field.name.startsWith("team")) renderSeats();
 });
 
 document.addEventListener("submit", event => {
