@@ -111,7 +111,14 @@
 .phone .confirm .button,.phone .pick-grid--many+.confirm .button.primary{min-height:42px;margin-bottom:3px;font-size:15px}
 /* 무인도: 섬은 왼쪽, 주사위와 버튼은 오른쪽 */
 .phone .window--jail{grid-template-columns:1.1fr 1fr;column-gap:12px;align-items:center}
-.phone .window--jail>*{grid-column:2}.phone .window--jail>.jail-scene{grid-column:1;grid-row:1/span 9;align-self:center;grid-template-columns:1fr;padding:12px 14px}
+/* 오른쪽 내용은 위아래 빈 줄 사이에 두어 섬 그림의 가운데 높이에 맞춘다 */
+.phone .window--jail{grid-template-rows:1fr repeat(6,auto) 1fr;row-gap:0!important}
+.phone .window--jail::before{content:"";grid-area:1/2}
+.phone .window--jail>:not(.jail-scene)+:not(.jail-scene){margin-top:8px}
+.phone .window--jail:not(:has(.button)) .jail-roll{flex-direction:column;gap:12px}
+.phone .window--jail:not(:has(.button)) .jail-roll .dice{gap:20px;margin:0}.phone .window--jail:not(:has(.button)) .die{--d:54px}
+.phone .window--jail:not(:has(.button)) .jail-roll p{font-size:15px;text-align:center}
+.phone .window--jail>*{grid-column:2}.phone .window--jail>.jail-scene{grid-column:1;grid-row:1/-1;align-self:center;grid-template-columns:1fr;padding:12px 14px}
 .phone .window--jail>:is(.news,.receipt,.warning){margin-right:0}
 .phone .board--cover .window--jail{padding-top:46px}
 .phone .jail-scene h2{font-size:19px;white-space:normal}.phone .window .jail-scene p{font-size:13px}.phone .jail-scene small{font-size:11.5px}.phone .jail-scene li{font-size:11px}
