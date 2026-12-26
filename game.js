@@ -173,7 +173,7 @@ function button(label, action, value = "", style = "", disabled = false) {
   return `<button type="button" class="button ${style}" data-action="${action}" data-value="${value}" ${disabled ? "disabled" : ""}>${escapeText(label)}</button>`;
 }
 
-// 창이 열릴 때 파란 테두리를 둘 기본 버튼.
+// 스페이스바가 누를 기본 버튼.
 function defaultButton() {
   if (diceMotion || coinMotion) return null;
   if (deedView !== null && !dialog.open) return board.querySelector('button[data-action="closeDeed"]');
@@ -882,7 +882,8 @@ function host(tile) {
 function showDialog(content) {
   detail.innerHTML = content;
   if (!dialog.open) dialog.showModal();
-  focusControl(defaultButton() ?? dialog.querySelector("button"));
+  if (defaultButton()) document.activeElement?.blur();
+  else focusControl(dialog.querySelector("button"));
   markSpaceButton();
 }
 
@@ -1848,14 +1849,15 @@ function windowStart() {
   return atCoinGame() ? board.querySelector("#turn-controls button:enabled") : null;
 }
 
+// 기본 버튼이 있는 창은 테두리 없이 시작하고, 직접 골라야 하는 창은 첫 항목에 테두리를 둔다.
 function focusWindow() {
   if (!session || dialog.open || diceMotion || coinMotion) return;
   const start = windowStart();
-  if (start) focusControl(start);
+  if (start && start !== defaultButton()) focusControl(start);
   else focusedControl()?.blur();
 }
 
-// 같은 창을 다시 그리면 고르던 자리를 유지한다. 도시를 고른 직후에는 확정 버튼으로 옮긴다.
+// 같은 창을 다시 그리면 고르던 자리를 유지한다. 도시를 고른 직후에는 테두리를 없앤다.
 function restoreFocus(key) {
   if (dialog.open) return;
   const element = key && deedView === null ? document.querySelector(key) : null;
@@ -1891,10 +1893,12 @@ function moveFocus(event) {
   const controls = dialog.open ? visibleControls("button:enabled", dialog)
     : visibleControls(FOCUS_GROUPS.find(selector => current?.matches(selector)) ?? WINDOW_CONTROLS);
   if (!controls.length) return;
-  const from = controls.includes(current) ? current : null;
+  // 테두리가 없으면 기본 버튼에서 출발한 것으로 본다.
+  const main = defaultButton();
+  const from = controls.includes(current) ? current : controls.includes(main) ? main : null;
   const target = from ? nearestControl(from, controls, ARROWS[event.key])
     : controls.find(element => element.matches(".card-offer")) ?? controls[0];
-  if (!target && dialog.open) return;
+  if (!target && dialog.open && current) return;
   event.preventDefault();
   focusControl(target ?? from);
 }
@@ -2371,7 +2375,7 @@ document.addEventListener("keydown", event => {
   if (event.target.closest("a, summary, button")) return;
   // 테두리가 없으면 아무것도 실행하지 않고 테두리부터 보여 준다.
   event.preventDefault();
-  focusWindow();
+  focusControl(dialog.open ? defaultButton() : windowStart());
 });
 
 // 스페이스바를 뗄 때 테두리가 있는 버튼까지 눌리지 않게 한다.

@@ -18,6 +18,7 @@ label:has(input:is([type=checkbox],[type=radio]):focus){position:relative;z-inde
 [data-enter]:not([data-main]):is(:focus,:has(:focus))::after{content:attr(data-enter);position:absolute;z-index:3;top:calc(var(--h)*-1.5);right:calc(var(--h)*.8);padding:.15em .55em;border-radius:.5em;background:#1457ff;color:#fff;font-size:calc(var(--h)*1.3);font-weight:850;line-height:1.35;letter-spacing:0;white-space:nowrap;pointer-events:none}
 /* 스페이스바가 누르는 기본 버튼 */
 [data-main]::after{content:"Space";display:inline-block;margin-left:.7em;padding:.1em .5em;border:1px solid;border-radius:.4em;font-size:max(10px,.55em);font-weight:850;line-height:1.3;vertical-align:.2em;opacity:.8}
+[data-main]:not(.primary)::after{border-color:var(--ink);background:var(--ink);color:#fff;opacity:1}
 .stage{min-height:100vh;min-width:calc(var(--h)*176);display:grid;place-content:center;gap:calc(var(--h)*1);
   grid-template:calc(var(--h)*12.5) calc(var(--h)*71) calc(var(--h)*12.5) / calc(var(--h)*27) calc(var(--h)*116) calc(var(--h)*27);
   grid-template-areas:"brand top menu" "left board right" ". bottom keys";font-size:calc(var(--h)*1.75);

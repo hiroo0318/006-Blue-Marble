@@ -1,5 +1,11 @@
 # 작업 인계 기록
 
+### 2026-12-26 · Claude Code · 기본 버튼의 파란 테두리 제거
+
+- 완료: 기본 버튼이 있는 창은 테두리 없이 시작하게 했다. 인수하지 않기와 닫기처럼 노란색이 아닌 기본 버튼의 `Space` 표시를 진하게 했다. 규칙 창과 규칙 문서를 맞췄다.
+- 검증: 로컬 브라우저 1366×768에서 구매, 인수, 새 게임 창은 실제 키와 마우스로 확인했다. 세계여행, 포춘카드, 동전, 통행료, 무인도, 차례 마침, 증서 창은 키 입력을 흉내 내어 확인했다. 팀전과 개인전 자동 진행 150단계씩에서 오류가 없었다. 1920×1080 화면은 확인하지 않았다.
+- 미해결 및 다음 단계: 사용자가 실제로 해 보며 의견을 준다. 좁은 창에서 좌우가 잘리는 것은 사용자가 그대로 두기로 했다.
+
 ### 2026-12-26 · Claude Code · 동점 기준과 마지막 바퀴
 
 - 완료: 재산이 같을 때의 비교 순서와 결과 창의 이유 문구를 넣었다. 제한 시간이 끝나면 마지막 바퀴를 알리고 마지막 순서 뒤에 결과를 보여 준다. 규칙 창과 규칙 문서를 맞췄다.
@@ -167,10 +173,3 @@
 - 완료: `assets/board-town.webp`를 내장 ImageGen으로 생성하고 보드 중앙과 모서리 칸에 적용했다. 도시 색상 그룹과 시각 표현을 연결했다.
 - 검증: 일반도시 18곳·8개 색상 그룹의 구성과 색 대비, 이미지 형식, 소유 표시와 주요 게임 흐름을 확인했다. 로컬 브라우저 화면 확인은 남아 있다.
 - 이미지 프롬프트: `Asset type: square board-center illustration for an original Korean family property tabletop game. Create a premium hand-painted isometric miniature city diorama with a winding ivory board-game road connecting colorful neighborhoods and a turquoise bay. The small-scale buildings are saturated jade, ultramarine, coral, lime, golden orange, and lavender, with 3D sculpted resin depth, warm tabletop lighting, botanical details, and expressive shadows. Concentrate scenery across the lower 65 percent and around the side edges. Keep the upper center dark deep teal and visually calm for a live Korean title overlay. Distinct original architecture, an editorial collectible board-game aesthetic, edge-to-edge artwork. No text, letters, numbers, logos, borders, property tiles, labels, UI, trademarks, or recreations of any existing game. Square 1:1.`
-
-### 2026-12-21 · Codex · 한바퀴 로컬 구현
-
-- 완료: 개인전 2~4인과 4인 2:2 팀전, 직접 입력·이동·구매, 금액 정산, 카드, 증서 편집, 특수 칸, 파산과 독점 승리를 구현했다.
-- 검증: Node에서 게임판 생성, 개인전과 팀전, 거래와 공유 잔액, 더블과 무인도, 세계여행, 카드와 승패, 저장 복원을 확인했다. 브라우저의 로컬 파일 제한으로 실제 화면 플레이는 확인하지 못했다.
-- 미해결: 브라우저에서 가족 플레이테스트가 남아 있다. → CONTEXT 반영
-- 다음 단계: 같은 기기에서 실제 플레이하며 모바일 화면과 턴 안내를 확인한다.
