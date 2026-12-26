@@ -183,8 +183,8 @@ function defaultButton() {
     const actions = dialog.querySelectorAll("button.primary[data-action]:enabled");
     return actions.length === 1 ? actions[0] : dialog.querySelector('button[data-action="close"]');
   }
-  if (!session) return null;
-  if (session.phase === "won") return null;
+  if (!session) return board.querySelector("#turn-controls button.primary[data-action]:enabled");
+  if (session.phase === "won" || watching() || sending) return null;
   if (drawnCard?.waiting) return board.querySelector('button[data-action="readCard"]');
   if (atCoinGame()) {
     return board.querySelector('button[data-action="bonusClaim"]:enabled')
@@ -259,6 +259,8 @@ function restoreSession() {
 }
 
 function persist() {
+  // 방 게임은 DB에 저장한다. 이 브라우저에 있던 한 대 게임은 그대로 둔다.
+  if (room) return;
   try {
     if (session) localStorage.setItem("hanbakwi-session-v1", JSON.stringify(session));
     else localStorage.removeItem("hanbakwi-session-v1");
@@ -302,7 +304,7 @@ function createGame(settings) {
   return {
     version: 1, boardRevision: BOARD_REVISION, deedRevision: DEED_REVISION, team, allowTakeover: settings.allowTakeover !== false,
     allowAttackCards: settings.allowAttackCards !== false, monopolyVictory: settings.monopolyVictory !== false,
-    deadline: settings.useTimeLimit ? Date.now() + minutes * 60_000 : null,
+    deadline: settings.useTimeLimit ? now() + minutes * 60_000 : null,
     players, accounts, order: team ? [0, 2, 1, 3] : players.map((_, index) => index),
     cursor: 0, turn: 1, phase: "roll", doubles: 0, extra: false, target: null,
     estates: Object.fromEntries(purchasable.map(tile => [tile.id, { owner: null, buildings: [], visits: 0, effect: null }])),
@@ -508,14 +510,14 @@ function announceVictory(byTime = false, quiet = false) {
 
 // 제한 시간이 끝난 바퀴를 마지막 바퀴로 삼아 모두 같은 횟수만큼 차례를 갖게 한다.
 function startLastRound() {
-  if (!session?.deadline || session.lastRound || session.phase === "won" || Date.now() < session.deadline) return false;
+  if (!session?.deadline || session.lastRound || session.phase === "won" || now() < session.deadline) return false;
   session.lastRound = true;
   persist();
   return true;
 }
 
 // 메뉴에서 끝낼 때도 제한 시간과 같이 이번 바퀴를 마저 한다. 결과를 보기 전에는 취소할 수 있다.
-const canCallEnd = () => ["roll", "done"].includes(session?.phase) && (!session.lastRound || Boolean(session.endCalled));
+const canCallEnd = () => (!room || room.isHost) && ["roll", "done"].includes(session?.phase) && (!session.lastRound || Boolean(session.endCalled));
 
 function callEnd(ending) {
   dialog.close();
@@ -535,7 +537,7 @@ function openEnding() {
       <div class="action-grid">${button("끝내기 취소하고 계속하기", "cancelEnd")}</div>`
     : `${head("게임 끝내기")}<p>모두 같은 횟수만큼 하도록 이번 바퀴의 마지막 사람까지 차례를 마친 뒤 끝냅니다. ${rest}</p>
       <p>현금에 땅값과 건물값을 더한 재산이 가장 많은 쪽이 이깁니다. 재산이 같으면 땅과 건물 값, 도시 수 순서로 비교합니다.</p>
-      <div class="action-grid">${button("승리 조건 확인", "victory")}${button("이번 바퀴까지 하고 끝내기", "callEnd", "", "danger")}</div>`);
+      <div class="action-grid">${room ? "" : button("승리 조건 확인", "victory")}${button("이번 바퀴까지 하고 끝내기", "callEnd", "", "danger")}</div>`);
 }
 
 function isFinalTurn() {
@@ -546,7 +548,7 @@ function refreshClock() {
   if (clockWakeup !== null) clearTimeout(clockWakeup);
   clockWakeup = null;
   // 기다리는 창에는 마지막 바퀴 안내를 바로 띄우고, 다른 창에서는 하던 일을 그대로 둔다.
-  if (startLastRound() && ["roll", "done"].includes(session.phase) && !diceMotion && !coinMotion && !drawnCard && !stage) {
+  if (!sending && startLastRound() && ["roll", "done"].includes(session.phase) && !diceMotion && !coinMotion && !drawnCard && !stage) {
     render();
     return;
   }
@@ -554,7 +556,7 @@ function refreshClock() {
   const show = Boolean(session?.deadline);
   clock.hidden = !show;
   if (!show) return;
-  const remaining = Math.max(0, session.deadline - Date.now());
+  const remaining = Math.max(0, session.deadline - now());
   const seconds = Math.ceil(remaining / 1000);
   const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   const running = session.phase !== "won";
@@ -1107,9 +1109,17 @@ function gameActionFeedback(action, id, before) {
   return { ...visual, tile: tile.id, amount: transaction?.amount ?? null, path: path ?? tile.name, deltas, flows, strike, ownershipPaths, placed, pieces: Object.values(placed).flat() };
 }
 
+// DB를 거친 상태는 항목의 순서가 달라져 글자로 비교할 수 없다.
+function sameValue(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => sameValue(a[key], b[key]));
+}
+
 // 공격으로 바뀐 칸과 무너진 건물, 화면에 띄울 결과를 정리한다.
 function attackOutcome({ card, target }, before) {
-  const changed = purchasable.filter(tile => JSON.stringify(before.estates[tile.id]) !== JSON.stringify(estate(tile.id))).map(tile => tile.id);
+  const changed = purchasable.filter(tile => !sameValue(before.estates[tile.id], estate(tile.id))).map(tile => tile.id);
   const fallen = {};
   if (["damage", "groupDamage"].includes(card)) {
     for (const id of changed) fallen[id] = before.estates[id].buildings.filter(item => !estate(id).buildings.includes(item));
@@ -1169,7 +1179,7 @@ function animateEffect(node, frames, options) {
 const BILL_FACE = `<rect width="120" height="58" rx="4" fill="#e6f1d4" stroke="#2f6b4a" stroke-width="2.5"/><rect x="6" y="6" width="108" height="46" rx="2" fill="none" stroke="#6ea77f" stroke-width="1.4"/>
   <path d="M8 42q13-14 26 0t26 0 26 0 26 0M8 48q13-14 26 0t26 0 26 0 26 0" fill="none" stroke="#a9cfa6" stroke-width="1.3"/>
   <circle cx="60" cy="29" r="17" fill="#fdf6d8" stroke="#2f6b4a" stroke-width="2"/><g stroke="#2f6b4a" stroke-width="2.2" fill="none"><circle cx="60" cy="29" r="9"/><path d="M60 16v26M47 29h26M51 20l18 18M69 20l-18 18"/></g><circle cx="60" cy="29" r="3" fill="#e0a526"/>
-  <text x="25" y="25" font-size="9.5" font-weight="900" text-anchor="middle" fill="#2f6b4a">한바퀴</text><text x="96" y="25" font-size="13" font-weight="900" text-anchor="middle" fill="#2f6b4a">Ⓜ</text>`;
+  <g font-size="7.5" font-weight="900" letter-spacing="-.4" text-anchor="middle" fill="#2f6b4a"><text x="25" y="19">우리집</text><text x="25" y="28">세계일주</text></g><text x="96" y="25" font-size="13" font-weight="900" text-anchor="middle" fill="#2f6b4a">Ⓜ</text>`;
 const billPack = (x, y) => `<g transform="translate(${x} ${y})"><path d="M0 8h120v64q0 4-4 4H4q-4 0-4-4z" fill="#c4d9ae" stroke="#2f6b4a" stroke-width="2.5"/><path d="M2 62h116M2 66h116M2 70h116" stroke="#6b9a72" stroke-width="1.5"/>${BILL_FACE}
   <path d="M78 0h17v76h-17z" fill="#f0b63a" stroke="#a86f12" stroke-width="1.6"/><path d="M81 0v76M92 0v76" stroke="#ffe39a" stroke-width="1.6"/></g>`;
 const billArt = (width, box, body) => `<svg class="bills" style="width:calc(var(--h)*${width})" viewBox="0 0 ${box}">${body}</svg>`;
@@ -1479,23 +1489,51 @@ function atCoinGame() {
   return session?.phase === "land" && tiles[current().pos].kind === "bonus";
 }
 
-async function flipCoin(guess, outcome = Math.floor(Math.random() * 2)) {
-  if (!atCoinGame() || coinMotion || session.bonus >= 3 || session.coinResult?.matched === false || ![0, 1].includes(guess)) return;
+async function tossCoin(matched) {
   coinMotion = true;
   try {
     render();
     playSound("coin");
-    await waitForAnimation(globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? 60 : 620);
-    playSound(guess === outcome ? "success" : "failure");
-    mutate(() => {
-      const matched = guess === outcome;
-      session.coinResult = { outcome, matched };
-      session.bonus = matched ? session.bonus + 1 : 0;
-      coinMotion = false;
-    });
+    await waitForAnimation(reducedMotion() ? 60 : 620);
+    playSound(matched ? "success" : "failure");
   } finally {
     coinMotion = false;
   }
+}
+
+async function flipCoin(guess, outcome = Math.floor(Math.random() * 2)) {
+  if (!atCoinGame() || coinMotion || sending || session.bonus >= 3 || session.coinResult?.matched === false || ![0, 1].includes(guess)) return;
+  const matched = guess === outcome;
+  const settle = () => {
+    session.coinResult = { outcome, matched };
+    session.bonus = matched ? session.bonus + 1 : 0;
+  };
+  if (!room) {
+    await tossCoin(matched);
+    mutate(settle);
+    return;
+  }
+  // 방에서는 결과를 먼저 저장해, 새로고침해도 다시 던질 수 없게 한다.
+  const before = session;
+  session = structuredClone(before);
+  settle();
+  const after = session;
+  session = before;
+  if (!await throwInRoom({ action: "flipCoin", guess, outcome }, after)) return;
+  clearScreen();
+  await tossCoin(matched);
+  session = after;
+  render();
+}
+
+// 주사위와 동전은 효과를 보여 주기 전에 저장한다.
+async function throwInRoom(action, after) {
+  const { failed } = await shareAction(action, after);
+  if (failed && room) {
+    message = failed;
+    render();
+  }
+  return Boolean(room) && !failed;
 }
 
 const ORDINALS = ["첫", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열"];
@@ -1577,11 +1615,12 @@ function deedSheet(tile, { title = "", permitted = null, focus = "tolls" } = {})
     : city ? [0, ...property.buildings, ...(permitted ? buildDraft : [])] : [level(tile) - 1];
   const on = index => marked.includes(index) ? ' class="on"' : "";
   const head = columns.map((label, index) => {
-    const choice = permitted?.includes(index);
+    const open = permitted?.includes(index);
+    const choice = open && !watching(); // 고르는 중인 건물은 다른 단말에 전해지지 않으므로 체크 칸을 빼고 보여 준다.
     const note = permitted ? buildNote(tile, index, permitted) : "";
     const box = choice ? `<input type="checkbox" data-building value="${index}" ${buildDraft.includes(index) ? "checked" : ""}>` : "";
     const tag = choice ? "label" : "div";
-    return `<th scope="col"${on(index)}><${tag} class="${permitted && !choice && !marked.includes(index) ? "locked" : ""}">${miniature(icons[index])}<span>${box}${label}</span>${note ? `<small>${note}</small>` : ""}</${tag}></th>`;
+    return `<th scope="col"${on(index)}><${tag} class="${permitted && !open && !marked.includes(index) ? "locked" : ""}">${miniature(icons[index])}<span>${box}${label}</span>${note ? `<small>${note}</small>` : ""}</${tag}></th>`;
   }).join("");
   const row = (label, values, key) => `<tr class="${key === focus ? "focus" : ""}"><th scope="row">${label}</th>${values.map((value, index) =>
     `<td${on(index)}>${value === null ? "인수 불가" : short(value)}</td>`).join("")}</tr>`;
@@ -1610,7 +1649,9 @@ function amountLine(label, value, style = "") {
   return `<div class="amount-line ${style}"><span>${label}</span><b>${value}</b></div>`;
 }
 
+// 잔액은 차례인 사람이 정할 때 보는 값이라, 보기만 하는 단말에는 넣지 않는다.
 function balanceLines(cost = null) {
+  if (watching()) return "";
   const rest = funds() - cost;
   return amountLine(session.team ? "우리 팀 잔액" : "내 잔액", number.format(funds()))
     + (cost === null ? "" : rest < 0 ? amountLine("부족한 돈", short(-rest), "amount-line--short") : amountLine("확정하면", number.format(rest)));
@@ -1618,6 +1659,11 @@ function balanceLines(cost = null) {
 
 function windowFoot(left, right) {
   return `<div class="foot"><div>${left}</div><div class="col">${right}</div></div>`;
+}
+
+// 잔액과 버튼이 있는 창 아래쪽. 보기만 하는 단말에는 넣지 않는다.
+function choiceFoot(left, right) {
+  return watching() ? "" : windowFoot(left, right);
 }
 
 function deedWindow(tile) {
@@ -1688,7 +1734,7 @@ function payWindow(due) {
   return { style: "picker", body: `${windowHead(`${name} ${withParticle(short(debt.amount), "이", "가")} 부족해요`)}
     ${available.length ? `<p>은행에 팔 도시를 고르세요. 누르면 바로 팔립니다.</p><div class="pick-grid">${available.map(tile =>
       pickCard(tile, "sell", `팔면 ${short(saleValue(tile))}`)).join("")}</div>` : "<p>팔 수 있는 도시가 없어요. 남은 잔액을 내고 게임에서 빠집니다.</p>"}
-    ${windowFoot(balanceLines(debt.amount), `${heldOffer()}${available.length ? "" : button("잔액 내고 파산", "bankrupt", "", "danger")}
+    ${choiceFoot(balanceLines(debt.amount), `${heldOffer()}${available.length ? "" : button("잔액 내고 파산", "bankrupt", "", "danger")}
       ${due ? button(`${due.tile.name} 증서 보기`, "deed", due.tile.id) : ""}`)}` };
 }
 
@@ -1806,6 +1852,7 @@ function motionWindow() {
 
 // 차례인 사람의 돈과 땅을 주사위 창에서 바로 읽게 한다.
 function turnSummary() {
+  if (watching()) return "";
   const whose = session.team ? "우리 팀" : "내";
   return `<p class="turn-summary"><span>${whose} 돈 <b>${number.format(funds())}</b></span><span>${whose} 땅 <b>${purchasable.filter(tile => estate(tile.id).owner === acting()).length}곳</b></span></p>`;
 }
@@ -1827,14 +1874,14 @@ function buyWindow(tile) {
   const city = tile.kind === "city";
   const cost = city ? [0, ...buildDraft].reduce((sum, item) => sum + session.deeds[tile.id].costs[item], 0) : TOURIST_PRICE;
   return { style: "deed-window", body: `${deedSheet(tile, { title: `${withParticle(tile.name, "을", "를")} 살까요?`, permitted: city ? buildableItems(tile) : null })}
-    ${windowFoot(amountLine(buildDraft.length ? "이렇게 지으면 받는 통행료" : "사면 받는 통행료", short(projectedToll(tile, buildDraft)), "amount-line--earn") + balanceLines(cost),
+    ${choiceFoot(amountLine(buildDraft.length ? "이렇게 지으면 받는 통행료" : "사면 받는 통행료", short(projectedToll(tile, buildDraft)), "amount-line--earn") + balanceLines(cost),
       button(`${short(cost)} 내고 사기`, "buy", tile.id, "primary", funds() < cost) + button("사지 않고 넘어가기", "skip"))}` };
 }
 
 function buildWindow(tile, immediate = false) {
   const cost = buildDraft.reduce((sum, item) => sum + session.deeds[tile.id].costs[item], 0);
   return { style: "deed-window", body: `${deedSheet(tile, { title: `${tile.name}에 ${immediate ? "랜드마크를" : "더"} 지을까요?`, permitted: buildableItems(tile, immediate) })}
-    ${windowFoot(amountLine(buildDraft.length ? "이렇게 지으면 받는 통행료" : "지금 받는 통행료", short(projectedToll(tile, buildDraft)), "amount-line--earn") + balanceLines(cost),
+    ${choiceFoot(amountLine(buildDraft.length ? "이렇게 지으면 받는 통행료" : "지금 받는 통행료", short(projectedToll(tile, buildDraft)), "amount-line--earn") + balanceLines(cost),
       button(buildDraft.length ? `${short(cost)} 내고 짓기` : "지을 건물을 고르세요", "build", tile.id, "primary", !buildDraft.length || funds() < cost) + button("짓지 않고 넘어가기", "skip"))}` };
 }
 
@@ -1842,7 +1889,7 @@ function offerWindow(tile) {
   if (!canTakeOver(tile)) return { style: "plain", body: `${windowHead("정산이 끝났어요")}${button("처리 완료", "skip", "", "primary")}` };
   const cost = sumDeed(tile.id, "takeovers");
   return { style: "deed-window", body: `${deedSheet(tile, { title: `${withParticle(tile.name, "을", "를")} 인수할까요?`, focus: "takeovers" })}
-    ${windowFoot(amountLine("인수하면 받는 통행료", short(projectedToll(tile, [])), "amount-line--earn") + balanceLines(cost),
+    ${choiceFoot(amountLine("인수하면 받는 통행료", short(projectedToll(tile, [])), "amount-line--earn") + balanceLines(cost),
       button(`${short(cost)} 내고 인수`, "take", tile.id, "even", funds() < cost) + button("인수하지 않기", "skip", "", "even"))}` };
 }
 
@@ -1910,7 +1957,7 @@ function heldAction(account) {
 
 function heldButton(account, style = "") {
   const action = heldAction(account);
-  if (!action) return "";
+  if (!action || !canAct()) return "";
   const label = action === "block" ? "이 카드로 막기" : "이 카드 쓰기";
   return button(label, "useFortune", account, style);
 }
@@ -1984,7 +2031,7 @@ function receipt() {
 
 function turnWindow(due) {
   if (deedView !== null) return deedWindow(tiles[deedView]);
-  if (!session) return { style: "setup-window", body: renderSetup() };
+  if (!session) return renderLobby();
   if (diceMotion) return motionWindow();
   if (drawnCard?.waiting && session.phase !== "won") return drawnWindow();
   const { phase } = session;
@@ -2014,7 +2061,7 @@ function turnWindow(due) {
     const heading = !wealth ? session.winners.map(([name, reason]) => `<h2>${escapeText(name)} 승리!</h2><p>${reason}</p>`).join("")
       : first.length > 1 ? `<h2>공동 승리!</h2><p><b>${first.map(({ name }) => escapeText(name)).join(" · ")}</b></p>` : `<h2>${escapeText(first[0].name)} 승리!</h2>`;
     return { style: "plain winner", body: `<p>${session.timeExpired ? "제한 시간이 끝났어요" : "게임이 끝났어요"}</p>
-      ${heading}${wealth ? standingsTable() : ""}${button("새 게임 하기", "askReset", "", "primary")}` };
+      ${heading}${wealth ? standingsTable() : ""}${!room ? button("새 게임 하기", "askReset", "", "primary") : room.isHost ? button("같은 사람들과 새 게임", "startRoom", "", "primary") : button("방 나가기", "leaveRoom")}` };
   }
   // 주사위 전에 풀려난 말은 이 칸을 떠나므로, 여기서 마친 말은 갇혀 있거나 세 번을 모두 보낸 말이다.
   const { jail } = current();
@@ -2129,7 +2176,8 @@ function tileBody(tile, property, placed) {
 }
 
 function renderBoard(due = pendingToll()) {
-  const slots = deedView === null ? citySlots() : [];
+  const watch = watching();
+  const slots = deedView === null && !watch ? citySlots() : [];
   const active = activeCitySlot(slots);
   const candidates = new Set(active?.choices.map(tile => tile.id));
   const occupantsByTile = boardOccupants();
@@ -2181,8 +2229,8 @@ function renderBoard(due = pendingToll()) {
   const lastRound = session?.lastRound && ["roll", "done"].includes(session.phase)
     ? `<p class="warning" role="status">${session.endCalled ? "게임을 끝내기로 했어요" : "시간이 끝났어요"} · ${isFinalTurn() ? "마지막 차례예요" : "이번 바퀴까지만 해요"}</p>` : "";
   const stake = stakeLine();
-  const notes = style === "moving" || deedView !== null ? "" : `${stake || receipt()}${newsLines()}${lastRound}${warning}`;
-  board.innerHTML = `<div class="center"><section id="turn-controls" class="window window--${style.split(" ").join(" window--")} ${flipping ? "window--flip" : key === shownWindow || diceMotion?.rolling ? "" : "window--arrive"} ${turnOwner !== null && style !== "moving" ? "window--turn" : ""}"
+  const notes = style === "moving" || deedView !== null ? "" : !session ? warning : `${watchLine()}${stake || receipt()}${newsLines()}${lastRound}${warning}`;
+  board.innerHTML = `<div class="center"><section id="turn-controls" class="window window--${style.split(" ").join(" window--")} ${flipping ? "window--flip" : key === shownWindow || diceMotion?.rolling ? "" : "window--arrive"} ${turnOwner !== null && style !== "moving" ? "window--turn" : ""} ${watch && deedView === null ? "window--watch" : ""}" ${watch && deedView === null ? "inert" : ""}
     ${turnOwner === null ? "" : `style="--turn:${accountColor(turnOwner)}"`} aria-live="polite">${notes}${body}</section>
     ${usesBank ? '<span class="bank" data-effect-bank aria-hidden="true">Ⓜ 은행</span>' : ""}</div>${squares}
     ${[...occupantsByTile].map(([id, occupants]) => boardPawns(id, occupants)).join("")}`;
@@ -2200,18 +2248,19 @@ function renderSetup() {
   const team = config.mode === "team";
   const choice = (name, value, label, checked) => `<label class="choice"><input type="radio" name="${name}" value="${value}" ${checked ? "checked" : ""}>${label}</label>`;
   const option = (name, label) => `<label class="choice"><input type="checkbox" name="${name}" ${config[name] ? "checked" : ""}>${label}</label>`;
-  const nameField = (name, index) => `<label>${pawnIcon(index)}<input name="name${index}" maxlength="18" placeholder="${index + 1}번 이름" aria-label="${index + 1}번 이름${team ? `, ${escapeText(setupTeamName(Number(index > 1)))}` : ""}" value="${escapeText(name)}"></label>`;
-  const teamField = index => `<label class="team-name" style="--c:${TEAM_PIECES[index]}"><input name="team${index}" maxlength="8" placeholder="${TEAM_NAMES[index]}" aria-label="${index * 2 + 1}번과 ${index * 2 + 2}번의 팀 이름" value="${escapeText(config.teamNames[index])}"></label>`;
-  const names = config.names.slice(0, team ? 4 : config.count).map(nameField);
-  return `<form id="setup"><h2>새 게임</h2>
-    <div class="setup-side"><div class="choices">${choice("mode", "solo", "개인전", !team)}${choice("mode", "team", "2:2 팀전", team)}</div>
+  const seatField = (name, index) => `<div class="r-seat">${pawnIcon(index)}${away[index] ? '<span class="r-later">들어온 사람이 이름을 넣어요</span>'
+    : `<input class="r-text" name="name${index}" maxlength="18" placeholder="${index + 1}번 이름" aria-label="${index + 1}번 이름${team ? `, ${escapeText(setupTeamName(Number(index > 1)))}` : ""}" value="${escapeText(name)}">`}
+    <label class="r-switch"><input type="checkbox" name="away${index}" aria-label="${index + 1}번은 다른 단말에서" ${away[index] ? "checked" : ""}><span>여기서</span><span>다른 단말</span></label></div>`;
+  const teamField = index => `<input class="r-team" style="--c:${TEAM_PIECES[index]}" name="team${index}" maxlength="8" placeholder="${TEAM_NAMES[index]}" aria-label="${index * 2 + 1}번과 ${index * 2 + 2}번의 팀 이름" value="${escapeText(config.teamNames[index])}">`;
+  const seats = config.names.slice(0, team ? 4 : config.count).map(seatField);
+  return `<form id="setup">${lobbyHead("새 게임", `${team ? "팀마다" : "한 사람마다"} <b>${short(STARTING_CASH)}</b>으로 시작`)}
+    <div class="r-cols"><div class="r-col">${(team ? [teamField(0), seats[0], seats[1], teamField(1), seats[2], seats[3]] : seats).join("")}</div>
+    <div class="r-col"><div class="choices">${choice("mode", "solo", "개인전", !team)}${choice("mode", "team", "2:2 팀전", team)}</div>
       ${team ? "" : `<div class="choices">${[2, 3, 4].map(count => choice("count", count, `${count}명`, count === config.count)).join("")}</div>`}
-      <div class="names ${team ? "names--team" : ""}">${(team ? [teamField(0), names[0], names[1], teamField(1), names[2], names[3]] : names).join("")}</div></div>
-    <div class="setup-side">${option("allowTakeover", "강제 인수 허용")}${option("allowAttackCards", "공격 포춘카드 허용")}${option("monopolyVictory", "독점 즉시 승리")}
+      ${option("allowTakeover", "강제 인수 허용")}${option("allowAttackCards", "공격 포춘카드 허용")}${option("monopolyVictory", "독점 즉시 승리")}
       <div class="choices">${option("useTimeLimit", "제한 시간")}<select name="timeLimitMinutes" aria-label="제한 시간" ${config.useTimeLimit ? "" : "disabled"}>
-        ${TIME_LIMIT_CHOICES.map(minutes => `<option value="${minutes}" ${minutes === config.timeLimitMinutes ? "selected" : ""}>${minutes}분</option>`).join("")}</select></div></div>
-    <p>${team ? "팀마다" : "한 사람마다"} <b>${short(STARTING_CASH)}</b>으로 시작합니다.</p>
-    <button class="button primary" type="submit">게임 시작</button></form>`;
+        ${TIME_LIMIT_CHOICES.map(minutes => `<option value="${minutes}" ${minutes === config.timeLimitMinutes ? "selected" : ""}>${minutes}분</option>`).join("")}</select></div></div></div>
+    <button class="button primary" type="submit">${awaySeats().some(Boolean) ? "방 만들기" : "게임 시작"}</button></form>`;
 }
 
 function renderSeats(due = pendingToll()) {
@@ -2252,14 +2301,15 @@ function ownedDeed(tile, tollTarget) {
 function heldCard(player) {
   const { held } = seat(player.account);
   if (!held) return '<div class="held held--none">보관 카드 없음</div>';
-  const use = heldAction(player.account) ? heldButton(player.account) : "";
+  const use = heldAction(player.account) && canAct() ? heldButton(player.account) : "";
   return `<div class="held ${use ? "held--ready" : ""}"><button type="button" data-action="fortune" data-value="${player.account}"><small>${session.team ? "팀 " : ""}보관 카드</small>${cards[held][0]}</button>${use}</div>`;
 }
 
 function seatPanel(element, index, due, roomy) {
   element.style.setProperty("--c", tokenColor(index));
   if (!session) {
-    element.innerHTML = `<div class="who">${pawnIcon(index)}<strong>${index + 1}번</strong><small>${config.mode === "team" ? escapeText(setupTeamName(Number(index > 1))) : "준비"}</small></div>`;
+    const { name, note } = lobbySeat(index);
+    element.innerHTML = `<div class="who">${pawnIcon(index)}<strong><span>${escapeText(name)}</span></strong><small>${escapeText(note)}</small></div>`;
     return;
   }
   const player = session.players[index];
@@ -2269,6 +2319,7 @@ function seatPanel(element, index, due, roomy) {
   const deeds = deedHand(index);
   const delta = actionFeedback?.deltas[player.account];
   const near = winningTiles().some(({ owner }) => owner === player.account);
+  const gone = room && (room.seats[index].away || !room.seats[index].taken) && session.phase !== "won";
   element.classList.toggle("seat--active", active);
   element.classList.toggle("seat--receives", receives);
   const mate = !active && session.phase !== "won" && player.account === acting();
@@ -2278,7 +2329,7 @@ function seatPanel(element, index, due, roomy) {
   element.dataset.effectPlayer = index;
   element.setAttribute("aria-label", `${player.name} 자리`);
   element.innerHTML = `<div class="who">${pawnIcon(index, player.name)}<strong title="${escapeText(player.name)}"><span>${escapeText(player.name)}</span>${active ? "<em>차례</em>" : ""}</strong>
-    <small ${near ? 'class="near" title="한 곳만 더 사면 승리"' : ""}>${near ? "★ 한 곳 남음" : session.team ? `${escapeText(account.name)} 공동` : `도시 ${deeds.length}곳`}</small>
+    ${gone ? `<small class="near">${room.seats[index].taken ? "연결 끊김" : "빈 자리"}</small>` : `<small ${near ? 'class="near" title="한 곳만 더 사면 승리"' : ""}>${near ? "★ 한 곳 남음" : session.team ? `${escapeText(account.name)} 공동` : `도시 ${deeds.length}곳`}</small>`}
     <span class="cash">${account.alive ? number.format(account.cash) : "파산"}${delta ? `<span class="delta ${delta > 0 ? "delta--gain" : ""}">${delta > 0 ? "+" : "−"}${short(Math.abs(delta))}</span>` : ""}</span></div>
     <div class="deeds ${deeds.length > roomy ? "deeds--many" : ""}" style="--columns:${Math.ceil(deeds.length / 2)}">${deeds.map(tile => ownedDeed(tile, receives ? due.tile.id : null)).join("")}</div>
     ${account.alive ? heldCard(player) : ""}`;
@@ -2291,6 +2342,10 @@ function openHistory() {
 
 function askReset() {
   if (diceMotion || coinMotion) return;
+  if (room) {
+    showDialog(roomInfo());
+    return;
+  }
   showDialog(`<div class="dialog-head"><h2>새 게임</h2>${button("닫기", "close")}</div><p>진행 중인 게임 기록을 지우고 새로 시작할까요?</p>${button("초기화", "reset", "", "danger")}`);
 }
 
@@ -2424,9 +2479,11 @@ function render() {
   const due = pendingToll();
   renderSeats(due);
   renderBoard(due);
-  document.querySelector("#game-mode-label").textContent = session ? `${session.team ? "2:2 팀전" : `${session.players.length}인 개인전`} · ${session.turn}번째 차례` : "가족 보드게임";
+  document.querySelector("#game-mode-label").textContent = room?.offline ? "연결이 끊겼어요 · 다시 연결하는 중" : session ? `${room ? `방 ${roomCode(room.code)} · ` : ""}${session.team ? "2:2 팀전" : `${session.players.length}인 개인전`} · ${session.turn}번째 차례` : "가족 보드게임";
   for (const id of ["history", "undo", "end", "reset"]) document.querySelector(`#${id}-button`).hidden = !session;
-  document.querySelector("#undo-button").disabled = !previous;
+  document.querySelector("#undo-button").disabled = room ? !room.canUndo : !previous;
+  document.querySelector("#reset-button").textContent = room ? "방 정보" : "새 게임";
+  document.querySelector("#end-button").hidden ||= Boolean(room && !room.isHost);
   // 끝내기로 한 동안에는 같은 버튼으로 취소 창을 연다.
   const endButton = document.querySelector("#end-button");
   const ending = Boolean(session?.endCalled) && session.phase !== "won";
@@ -2436,21 +2493,28 @@ function render() {
   if (session?.phase === "won" && heardPhase !== "won") playSound("win", actionFeedback?.flows.length ? 1100 : 0);
   heardPhase = session?.phase;
   restoreFocus(previousWindow === shownWindow ? focusKey : null);
+  if (!session && lobby === "code") board.querySelector('#enter-code [name="code"]')?.focus();
   markSpaceButton();
 }
 
+// 고르는 중인 선택은 확정할 때까지 다른 단말에 보내지 않는다.
+const DRAFT_ACTIONS = ["pickCity", "pickSlot", "giftRecipient"];
+
 function mutate(callback, action, id) {
+  if (sending) return;
   const before = session ? structuredClone(session) : null;
   const lastFeedback = actionFeedback;
   const nearBefore = winningTiles();
+  let settled = false;
   message = "";
   deedView = null;
   drawnCard = null;
   try {
     const changed = callback();
     if (changed !== false) {
+      settled = true;
       buildDraft = [];
-      previous = before;
+      if (!room) previous = before;
       actionFeedback = gameActionFeedback(action, id, before);
       if (before && session.monopolyVictory !== false && session.phase !== "won" &&
           purchasable.some(tile => before.estates[tile.id].owner !== estate(tile.id).owner)) announceVictory(false, true);
@@ -2461,7 +2525,28 @@ function mutate(callback, action, id) {
     session = before;
     message = error.message || "처리할 수 없습니다.";
   }
-  const acted = actionFeedback && actionFeedback !== lastFeedback;
+  const acted = Boolean(actionFeedback && actionFeedback !== lastFeedback);
+  if (!room || !settled || DRAFT_ACTIONS.includes(action)) {
+    present(before, acted);
+    return;
+  }
+  const shared = { action, id: Number.isFinite(id) ? id : null, note: message, picks: before.cityPicks, card: drawnCard };
+  void shareAction(shared, session).then(({ failed }) => {
+    if (!room) return;
+    if (failed) {
+      session = before;
+      clearScreen();
+      message = failed;
+      render();
+      return;
+    }
+    if (drawnCard?.turning) flipUntil = performance.now() + FLIP_TIME;
+    present(before, acted);
+  });
+}
+
+// 바뀐 상태를 효과와 함께 보여 준다. before는 바뀌기 전의 상태다.
+function present(before, acted) {
   const reveal = () => {
     render();
     if (acted) {
@@ -2633,7 +2718,7 @@ function toggleSound() {
 }
 
 function canThrowDice() {
-  return session && !diceMotion && !coinMotion && !stage && !dialog.open && (session.phase === "roll" || (session.phase === "done" && session.extra));
+  return session && canAct() && !sending && !diceMotion && !coinMotion && !stage && !dialog.open && (session.phase === "roll" || (session.phase === "done" && session.extra));
 }
 
 function waitForAnimation(milliseconds) {
@@ -2646,18 +2731,34 @@ function randomDice() {
 
 async function throwDice(eyes = randomDice()) {
   if (!canThrowDice()) return;
+  if (!room) {
+    await playDice(eyes);
+    return;
+  }
+  const before = session;
+  session = structuredClone(before);
+  roll(eyes);
+  if (session.phase === "move") manualMove(session.target);
+  const after = session;
+  session = before;
+  if (await throwInRoom({ action: "throwDice", eyes }, after)) await playDice(eyes, after);
+}
+
+// after는 이미 저장된 방 게임의 결과다. mine이 아니면 보고 있던 증서를 닫지 않는다.
+async function playDice(eyes, after = null, mine = true) {
   const before = structuredClone(session);
-  const reducedMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+  const still = reducedMotion();
   diceMotion = { rolling: true, eyes, player: playerIndex(), position: null, step: 0, jail: current().jail };
   message = "";
   actionFeedback = null;
   news = null;
+  drawnCard = null;
   buildDraft = [];
-  deedView = null;
+  if (mine) deedView = null;
   try {
     render();
     playSound("dice");
-    await waitForAnimation(reducedMotion ? 60 : ROLL_TIME);
+    await waitForAnimation(still ? 60 : ROLL_TIME);
     roll(eyes);
     diceMotion.rolling = false;
     render();
@@ -2670,7 +2771,7 @@ async function throwDice(eyes = randomDice()) {
       const path = sentToJail ? [destination]
         : Array.from({ length: eyes[0] + eyes[1] }, (_, index) => (start + index + 1) % tiles.length);
       Object.assign(diceMotion, { destination, path, distance: sentToJail ? 0 : path.length });
-      if (!reducedMotion) {
+      if (!still) {
         for (const [index, tile] of path.entries()) {
           diceMotion.position = tile;
           diceMotion.step = index + 1;
@@ -2687,10 +2788,11 @@ async function throwDice(eyes = randomDice()) {
       }
       manualMove(destination);
     }
-    previous = before;
+    if (after) session = after;
+    else previous = before;
     persist();
   } catch (error) {
-    session = before;
+    session = after ?? before;
     message = error.message || "주사위를 굴리지 못했습니다.";
   } finally {
     const { player } = diceMotion;
@@ -2764,13 +2866,17 @@ document.addEventListener("click", event => {
     return;
   }
   const control = event.target.closest("button[data-action]");
-  if (!control || control.disabled || diceMotion || coinMotion) return;
+  if (!control || control.disabled || diceMotion || coinMotion || sending) return;
   const { action, value } = control.dataset;
   const id = Number(value);
   if (event.detail && !control.closest("#turn-controls, dialog")) control.blur();
 
   // 카드가 뒤집히는 동안이나 효과를 막 넘긴 때에 눌러 내용을 읽기 전에 넘어가지 않게 한다.
   if (performance.now() < flipUntil && control.closest("#turn-controls")) return;
+  if (lobbyActions[action]) {
+    lobbyActions[action](value);
+    return;
+  }
   if (action === "readCard") {
     drawnCard = null;
     message = "";
@@ -2790,9 +2896,9 @@ document.addEventListener("click", event => {
     return;
   }
   if (action === "tile") {
-    const slot = activeCitySlot(citySlots());
-    if (deedView === null && slot?.choices.some(tile => tile.id === id)) mutate(() => pickCity(id));
-    else if (session?.phase === "move" && session.target === id) mutate(() => manualMove(id));
+    const slot = canAct() ? activeCitySlot(citySlots()) : null;
+    if (deedView === null && slot?.choices.some(tile => tile.id === id)) mutate(() => pickCity(id), "pickCity", id);
+    else if (session?.phase === "move" && session.target === id && canAct()) mutate(() => manualMove(id), "move", id);
     else viewDeed(id);
     return;
   }
@@ -2821,6 +2927,10 @@ document.addEventListener("click", event => {
     openEnding();
     return;
   }
+  if (room && ["undo", "callEnd", "cancelEnd"].includes(action)) {
+    void (action === "undo" ? undoInRoom() : endInRoom(action === "callEnd"));
+    return;
+  }
   if (action === "undo" && previous) {
     session = previous;
     previous = null;
@@ -2836,6 +2946,7 @@ document.addEventListener("click", event => {
   }
   if (action === "reset") {
     dialog.close();
+    lobby = "setup";
     deedView = null;
     session = null;
     previous = null;
@@ -2846,7 +2957,7 @@ document.addEventListener("click", event => {
     render();
     return;
   }
-  if (session && session.phase !== "won" && actions[action]) mutate(() => actions[action](action === "pickSlot" ? value : id), action, id);
+  if (session && session.phase !== "won" && canAct() && actions[action]) mutate(() => actions[action](action === "pickSlot" ? value : id), action, id);
 });
 
 dialog.addEventListener("close", () => {
@@ -2934,6 +3045,7 @@ function readSetup(form) {
   const data = new FormData(form);
   config.names = config.names.map((name, index) => String(data.get("name" + index) ?? name));
   config.teamNames = config.teamNames.map((name, index) => String(data.get("team" + index) ?? name));
+  away = away.map((other, index) => form.elements["away" + index]?.checked ?? other);
   config.mode = String(data.get("mode"));
   config.count = Number(data.get("count") ?? config.count);
   config.allowTakeover = data.has("allowTakeover");
@@ -2957,8 +3069,8 @@ document.addEventListener("change", event => {
   labelEnter(field);
   readSetup(field.form);
   if (field.name === "useTimeLimit") field.form.elements.timeLimitMinutes.disabled = !config.useTimeLimit;
-  if (["mode", "count"].includes(field.name)) render();
-  else if (field.name.startsWith("team")) renderSeats();
+  if (["mode", "count"].includes(field.name) || field.name.startsWith("away")) render();
+  else if (/^(team|name)/.test(field.name)) renderSeats();
 });
 
 document.addEventListener("submit", event => {
@@ -2966,6 +3078,10 @@ document.addEventListener("submit", event => {
   if (form.id !== "setup" || diceMotion) return;
   event.preventDefault();
   readSetup(form);
+  if (awaySeats().some(Boolean)) {
+    void perform({ task: "create" });
+    return;
+  }
   mutate(() => { session = createGame(config); });
 });
 
@@ -2983,3 +3099,4 @@ if (session?.phase === "card" || session?.phase === "cardTarget") prepareFortune
 if (session?.phase === "move" && ["card", "hostTour", "start", "jail"].includes(session.moveSource)) manualMove(session.target);
 prepareArrivalPayment();
 render();
+startOnline();
