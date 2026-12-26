@@ -177,11 +177,11 @@ function button(label, action, value = "", style = "", disabled = false) {
 function defaultButton() {
   if (diceMotion || coinMotion) return null;
   if (deedView !== null && !dialog.open) return board.querySelector('button[data-action="closeDeed"]');
-  if (!session) return null;
   if (dialog.open) {
     const actions = dialog.querySelectorAll("button.primary[data-action]:enabled");
-    return actions.length === 1 ? actions[0] : null;
+    return actions.length === 1 ? actions[0] : dialog.querySelector('button[data-action="close"]');
   }
+  if (!session) return null;
   if (session.phase === "won") return null;
   if (drawnCard?.waiting) return board.querySelector('button[data-action="readCard"]');
   if (atCoinGame()) {
@@ -737,6 +737,7 @@ function draw(slot) {
   const turning = !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   drawnCard = { id, offset, turning, waiting: session.phase !== "card" };
   flipUntil = turning ? performance.now() + FLIP_TIME : 0;
+  playSound("card");
 }
 
 function prepareFortune() {
@@ -871,6 +872,7 @@ function showDialog(content) {
   detail.innerHTML = content;
   if (!dialog.open) dialog.showModal();
   focusControl(defaultButton() ?? dialog.querySelector("button"));
+  markSpaceButton();
 }
 
 function miniature(kind) {
@@ -993,7 +995,8 @@ function gameActionFeedback(action, id, before) {
     ownershipPaths.push(`${city.name} 증서 · ${oldOwner === null ? "도시" : seat(oldOwner).name} → ${newOwner === null ? "은행" : seat(newOwner).name}`);
   }
   const deltas = session.accounts.map((account, index) => account.cash - before.accounts[index].cash);
-  return { ...visual, tile: tile.id, amount: transaction?.amount ?? null, path: path ?? tile.name, deltas, flows, ownershipPaths, placed: newPieces(before) };
+  const placed = newPieces(before);
+  return { ...visual, tile: tile.id, amount: transaction?.amount ?? null, path: path ?? tile.name, deltas, flows, ownershipPaths, placed, pieces: Object.values(placed).flat() };
 }
 
 const EFFECT_SYMBOLS = { cash: "Ⓜ", deed: "▤", strike: "↯", guard: "⬟" };
@@ -1056,7 +1059,9 @@ async function flipCoin(guess, outcome = Math.floor(Math.random() * 2)) {
   coinMotion = true;
   try {
     render();
+    playSound("coin");
     await waitForAnimation(globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? 60 : 620);
+    playSound(guess === outcome ? "success" : "failure");
     mutate(() => {
       const matched = guess === outcome;
       session.coinResult = { outcome, matched };
@@ -1763,7 +1768,8 @@ function askReset() {
   showDialog(`<div class="dialog-head"><h2>새 게임</h2>${button("닫기", "close")}</div><p>진행 중인 게임 기록을 지우고 새로 시작할까요?</p>${button("초기화", "reset", "", "danger")}`);
 }
 
-// 고른 것은 파란 테두리 하나로만 표시한다. 화살표와 마우스가 테두리를 옮기고 스페이스바는 테두리가 있는 것을 누른다.
+// 스페이스바는 테두리와 상관없이 그 창의 기본 버튼을 누르고, Enter는 파란 테두리로 고른 것을 누른다.
+// 화살표와 마우스가 테두리를 옮긴다.
 // Tab은 창·게임판·자리·메뉴 사이를 옮긴다.
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const WINDOW_CONTROLS = ["button", "input", "select"].map(tag => `#turn-controls ${tag}:enabled`).join();
@@ -1790,14 +1796,21 @@ function focusControl(element) {
   element?.focus({ focusVisible: true });
 }
 
-const SPACE_LABELS = { draw: "뽑기", pickCity: "고르기", pickSlot: "고르기", deed: "보기", sell: "팔기", close: "닫기", closeDeed: "닫기" };
+const ENTER_LABELS = { draw: "뽑기", pickCity: "고르기", pickSlot: "고르기", deed: "보기", sell: "팔기", close: "닫기", closeDeed: "닫기" };
 
-// 스페이스바를 누르면 일어날 일을 테두리 위에 적는다.
-function labelSpace(element) {
+// Enter를 누르면 일어날 일을 테두리 위에 적는다.
+function labelEnter(element) {
   if (!element?.matches("button, input[type=checkbox], input[type=radio]") || !element.closest("#turn-controls, dialog")) return;
   const label = element.type === "checkbox" ? (element.matches("[data-building]") ? ["넣기", "빼기"] : ["켜기", "끄기"])[Number(element.checked)]
-    : element.type === "radio" ? "고르기" : SPACE_LABELS[element.dataset.action] ?? "확정";
-  (element.closest("label") ?? element).dataset.space = `Space ${label}`;
+    : element.type === "radio" ? "고르기" : ENTER_LABELS[element.dataset.action] ?? "확정";
+  (element.closest("label") ?? element).dataset.enter = `Enter ${label}`;
+}
+
+// 스페이스바가 누를 버튼에 표시를 붙인다.
+function markSpaceButton() {
+  for (const element of document.querySelectorAll("[data-main]")) delete element.dataset.main;
+  const main = defaultButton();
+  if (main) main.dataset.main = "";
 }
 
 function windowStart() {
@@ -1886,7 +1899,10 @@ function render() {
   document.querySelector("#undo-button").disabled = !previous;
   document.querySelector("#end-button").disabled = session?.phase !== "done";
   refreshClock();
+  if (session?.phase === "won" && heardPhase !== "won") playSound("win", actionFeedback?.flows.length ? 1100 : 0);
+  heardPhase = session?.phase;
   restoreFocus(previousWindow === shownWindow ? focusKey : null);
+  markSpaceButton();
 }
 
 function mutate(callback, action, id) {
@@ -1914,7 +1930,149 @@ function mutate(callback, action, id) {
     message = error.message || "처리할 수 없습니다.";
   }
   render();
-  if (actionFeedback && actionFeedback !== lastFeedback) playActionFeedback(actionFeedback);
+  if (actionFeedback && actionFeedback !== lastFeedback) {
+    playActionFeedback(actionFeedback);
+    playFeedbackSound(actionFeedback);
+  }
+}
+
+// 효과음은 파일 없이 브라우저가 바로 만들어 낸다. 켜고 끈 상태는 게임과 따로 이 브라우저에 저장한다.
+const SOUND_KEY = "hanbakwi-sound";
+let soundOn = true;
+try { soundOn = localStorage.getItem(SOUND_KEY) !== "off"; } catch { /* 저장을 막은 브라우저에서는 켠 상태로 시작한다. */ }
+let audio = null;
+let heardPhase = session?.phase;
+
+function openAudio(context) {
+  const output = context.createGain();
+  const limiter = context.createDynamicsCompressor();
+  output.gain.value = .7;
+  output.connect(limiter).connect(context.destination);
+  const hiss = context.createBuffer(1, context.sampleRate, context.sampleRate);
+  const samples = hiss.getChannelData(0);
+  for (let index = 0; index < samples.length; index += 1) samples[index] = Math.random() * 2 - 1;
+  return { context, output, hiss };
+}
+
+// 시각과 길이는 초 단위다. 소리는 바로 커졌다가 자연스럽게 사라진다.
+function envelope(at, length, volume, attack = .004) {
+  const gain = audio.context.createGain();
+  gain.gain.setValueAtTime(.0001, at);
+  gain.gain.exponentialRampToValueAtTime(volume, at + attack);
+  gain.gain.exponentialRampToValueAtTime(.0001, at + length);
+  gain.connect(audio.output);
+  return gain;
+}
+
+function tone(at, pitch, length, volume, { type = "sine", slide = pitch, attack } = {}) {
+  const source = audio.context.createOscillator();
+  source.type = type;
+  source.frequency.setValueAtTime(pitch, at);
+  source.frequency.exponentialRampToValueAtTime(slide, at + length);
+  source.connect(envelope(at, length, volume, attack));
+  source.start(at);
+  source.stop(at + length);
+}
+
+function noise(at, pitch, length, volume, { slide = pitch, width = 1, attack } = {}) {
+  const source = audio.context.createBufferSource();
+  const filter = audio.context.createBiquadFilter();
+  source.buffer = audio.hiss;
+  filter.type = "bandpass";
+  filter.Q.value = width;
+  filter.frequency.setValueAtTime(pitch, at);
+  filter.frequency.exponentialRampToValueAtTime(slide, at + length);
+  source.connect(filter).connect(envelope(at, length, volume, attack));
+  source.start(at, Math.random() * .4, length);
+}
+
+const melody = (at, pitches, gap, length, volume, type) => pitches.forEach((pitch, index) => tone(at + index * gap, pitch, length, volume, { type }));
+
+const SOUNDS = {
+  // 화면의 주사위가 바닥에 닿는 때에 맞춘다.
+  dice: at => [[.02, .3], [.09, .22], [.17, .26], [.42, .8], [.47, .4], [.75, .6], [.79, .3], [.93, .4]].forEach(([after, volume]) => {
+    noise(at + after, 2400 + Math.random() * 1200, .05, volume, { width: 2 });
+    tone(at + after, 520 + Math.random() * 160, .05, volume * .5, { type: "triangle", slide: 260 });
+  }),
+  step: (at, last) => {
+    tone(at, last ? 620 : 480, last ? .16 : .09, last ? .5 : .38, { type: "triangle", slide: last ? 310 : 260 });
+    noise(at, 1500, .03, .25);
+  },
+  jail: at => {
+    tone(at, 170, .4, .8, { slide: 55 });
+    noise(at, 420, .22, .6);
+  },
+  cash: at => [[0, 1319], [.07, 1760], [.14, 2093]].forEach(([after, pitch]) => {
+    tone(at + after, pitch, .26, .2);
+    tone(at + after, pitch * 2.76, .09, .07);
+  }),
+  deed: at => {
+    noise(at - .16, 2600, .16, .14, { slide: 5200, attack: .06 });
+    tone(at, 210, .12, .5, { slide: 90 });
+    noise(at, 900, .05, .35);
+  },
+  build: at => {
+    tone(at, 190, .18, .7, { slide: 70 });
+    noise(at, 700, .1, .45);
+    tone(at + .02, 880, .08, .14, { type: "triangle" });
+  },
+  landmark: at => {
+    SOUNDS.build(at);
+    melody(at + .12, [523, 659, 784, 1047], .09, .45, .22, "triangle");
+  },
+  strike: at => {
+    noise(at - .4, 3800, .4, .3, { slide: 500, attack: .2 });
+    tone(at, 130, .5, .9, { slide: 38 });
+    noise(at, 500, .35, .8, { slide: 120, width: .6 });
+  },
+  guard: at => [[1245, .3], [1865, .2], [2790, .12]].forEach(([pitch, volume]) => tone(at, pitch, .6, volume, { type: "triangle" })),
+  card: at => {
+    noise(at + .12, 1400, .3, .22, { slide: 4200, attack: .14 });
+    noise(at + .44, 3000, .12, .3, { slide: 1400 });
+    tone(at + .82, 784, .3, .2, { type: "triangle" });
+  },
+  coin: at => [0, .1, .2, .3, .4, .5].forEach(after => tone(at + after, 2637, .09, .13)),
+  success: at => melody(at, [784, 1047, 1319], .08, .3, .24, "triangle"),
+  failure: at => melody(at, [392, 311], .16, .32, .26, "triangle"),
+  win: at => {
+    melody(at, [523, 659, 784, 1047, 784, 1047], .13, .4, .26, "triangle");
+    [523, 659, 784, 1047].forEach(pitch => tone(at + .84, pitch, 1.3, .16, { type: "triangle" }));
+  },
+};
+
+// after는 지금부터 소리가 날 때까지의 밀리초다. 소리가 안 나더라도 게임은 그대로 진행한다.
+function playSound(name, after = 0, detail) {
+  if (!soundOn) return;
+  try {
+    audio ??= openAudio(new AudioContext());
+    if (audio.context.state === "suspended") void audio.context.resume();
+    SOUNDS[name](audio.context.currentTime + .01 + after / 1000, detail);
+  } catch { /* 소리를 지원하지 않는 브라우저 */ }
+}
+
+function playFeedbackSound(feedback) {
+  const still = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  // 여러 개가 한꺼번에 도착하면 종류마다 한 번만 낸다.
+  for (const kind of new Set(feedback.flows.map(flow => flow.kind))) {
+    const order = Math.min(feedback.flows.findIndex(flow => flow.kind === kind), 4);
+    playSound(kind, still ? 420 : order * 170 + 660);
+  }
+  // 칸에 떨어지는 건물이 바닥에 닿는 때다. styles.css의 .drop과 맞춘다.
+  feedback.pieces.forEach((piece, index) => playSound(piece === "landmark" ? "landmark" : "build", (still ? 420 : 650) + index * 320));
+}
+
+function showSoundState() {
+  const control = document.querySelector("#sound-button");
+  control.textContent = soundOn ? "소리 켜짐" : "소리 꺼짐";
+  control.setAttribute("aria-pressed", soundOn);
+}
+
+function toggleSound() {
+  soundOn = !soundOn;
+  try { localStorage.setItem(SOUND_KEY, soundOn ? "on" : "off"); } catch { /* 이번에 여는 동안만 유지한다. */ }
+  if (audio) audio.output.gain.value = soundOn ? .7 : 0;
+  showSoundState();
+  playSound("success");
 }
 
 function canThrowDice() {
@@ -1940,6 +2098,7 @@ async function throwDice(eyes = randomDice()) {
   deedView = null;
   try {
     render();
+    playSound("dice");
     await waitForAnimation(reducedMotion ? 60 : ROLL_TIME);
     roll(eyes);
     diceMotion.rolling = false;
@@ -1959,6 +2118,7 @@ async function throwDice(eyes = randomDice()) {
           const start = movingPawn()?.getBoundingClientRect();
           renderBoard();
           hopPawn(start);
+          playSound(sentToJail ? "jail" : "step", HOP_TIME * .8, index === path.length - 1);
           await waitForAnimation(STEP_TIME);
         }
       }
@@ -2125,12 +2285,13 @@ document.addEventListener("click", event => {
 });
 
 dialog.addEventListener("close", () => {
-  // 메뉴 버튼으로 초점이 돌아가면 스페이스바가 같은 창을 다시 연다.
+  // 메뉴 버튼으로 초점이 돌아가면 Enter가 같은 창을 다시 연다.
   document.activeElement?.blur();
   focusWindow();
+  markSpaceButton();
 });
 
-document.addEventListener("focusin", event => labelSpace(event.target));
+document.addEventListener("focusin", event => labelEnter(event.target));
 
 // 다 뒤집힌 카드는 입체 층에서 꺼내 글자를 또렷하게 한다.
 document.addEventListener("animationend", event => {
@@ -2166,22 +2327,41 @@ document.addEventListener("keydown", event => {
     switchGroup(event);
     return;
   }
-  if ((event.code !== "Space" && event.key !== " " && event.key !== "Enter") || event.isComposing) return;
-  if (event.repeat) {
-    // 누르고 있어도 다음 창까지 이어서 실행되지 않게 한다.
-    if (!event.target.matches("input:not([type])")) event.preventDefault();
+  const space = event.code === "Space" || event.key === " ";
+  if ((!space && event.key !== "Enter") || !plain) return;
+  const typing = event.target.matches("input:not([type]), select");
+  // 새 게임 화면에는 기본 버튼이 없어 스페이스바도 고른 것을 켜고 끈다.
+  const native = typing || (space && event.target.closest("#setup"));
+  // 누르고 있어도 다음 창까지 이어서 실행되지 않게 한다.
+  if (event.repeat || diceMotion || coinMotion) {
+    if (!typing) event.preventDefault();
     return;
   }
-  if (diceMotion || coinMotion) return;
   if (finishElapsedGame()) {
     event.preventDefault();
     render();
     return;
   }
-  if (event.target.closest("input, select, textarea, [contenteditable], a, summary, button")) return;
+  if (native) return;
+  if (space) {
+    event.preventDefault();
+    defaultButton()?.click();
+    return;
+  }
+  if (event.target.matches("input")) {
+    event.preventDefault();
+    event.target.click();
+    return;
+  }
+  if (event.target.closest("a, summary, button")) return;
   // 테두리가 없으면 아무것도 실행하지 않고 테두리부터 보여 준다.
   event.preventDefault();
   focusWindow();
+});
+
+// 스페이스바를 뗄 때 테두리가 있는 버튼까지 눌리지 않게 한다.
+document.addEventListener("keyup", event => {
+  if (event.code === "Space" && !event.target.closest("#setup, select, input:not([type])")) event.preventDefault();
 });
 
 function readSetup(form) {
@@ -2208,7 +2388,7 @@ document.addEventListener("change", event => {
     return;
   }
   if (field.form?.id !== "setup") return;
-  labelSpace(field);
+  labelEnter(field);
   readSetup(field.form);
   if (field.name === "useTimeLimit") field.form.elements.timeLimitMinutes.disabled = !config.useTimeLimit;
   if (["mode", "count"].includes(field.name)) render();
@@ -2223,6 +2403,8 @@ document.addEventListener("submit", event => {
   mutate(() => { session = createGame(config); });
 });
 
+showSoundState();
+document.querySelector("#sound-button").addEventListener("click", toggleSound);
 document.querySelector("#rules-button").addEventListener("click", () => {
   if (diceMotion || coinMotion) return;
   const legend = [...MINIATURES.map((kind, index) => [kind, index ? ITEMS[index] : "깃발(땅만 소유)"]), ["parasol", "파라솔"], ["bungalow", "방갈로"]];
