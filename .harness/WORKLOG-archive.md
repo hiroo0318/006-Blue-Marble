@@ -1,5 +1,16 @@
 # 작업 인계 보관 기록
 
+### 2026-12-21 · Codex · 플레이어 캐릭터 4종
+
+- 완료: 내장 ImageGen으로 만든 투명 초상화 4종을 `assets/player-1-green.webp`부터 `assets/player-4-violet.webp`까지 저장했다. 이름 입력, 보드 말, 자리와 현재 차례 표시에 플레이어 번호와 같은 캐릭터를 연결했다.
+- 검증: 네 WebP의 해상도·투명도와 코드 경로를 확인했다. 기존 Node 게임 검증을 다시 실행했다.
+- 이미지 프롬프트: `An original four-character player-piece sprite atlas for a family tabletop travel game. Genuine transparent background, square 2x2 atlas with four isolated character bust portraits centered in four equal quadrants, generous transparent gutter and generous margins around each portrait for cropping. Upper left: jade-green forest ranger with a broad leaf-shaped cap and green neckerchief. Upper right: terracotta-red railway conductor with a rounded red cap and small brass pin. Lower left: cobalt-blue seafarer with a blue knit watch cap and sailor's jacket. Lower right: violet stargazer with a purple hood and a small golden star clasp. Each character is an adult with a friendly, distinct face and a strong individual silhouette. Warm toy-like painted resin, chunky clean shapes, three-quarter view facing slightly forward, consistent camera, scale and head height, vivid color blocks readable at small UI sizes. Frame each only from head to chest. No plinths, frames, cards, backgrounds, graphics, shadows outside the objects, text, numbers, labels, or existing characters.`
+
+### 2026-12-21 · Codex · 플레이어 카드 영역과 게임판 모서리 정렬
+
+- 완료: 데스크톱에서 보드의 가로세로 기준값을 자리 영역과 공유하도록 바꿨다. 상하 증서는 한 줄로 가로 스크롤하고 좌우 증서는 한 줄로 세로 스크롤한다.
+- 검증: 같은 CSS 값으로 보드 면과 자리 영역을 정렬하고 카드 방향을 구분했는지 확인했다. 기존 Node 게임 검증을 다시 실행했다. 브라우저 화면은 직접 검증하지 못했다.
+
 ### 2026-12-21 · Codex · 한 화면 플레이와 턴·카드 상호작용 개선
 
 - 완료: 스페이스바 턴 넘기기, 읽기 전용 증서, 자리별 증서·포춘카드, 이동과 도착 표시, 거래 피드백, 데스크톱 높이 맞춤과 보드 중앙 동전 게임을 적용했다.

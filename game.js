@@ -145,6 +145,7 @@ let session = restoreSession();
 let previous = null;
 let diceMotion = null;
 let actionFeedback = null;
+let news = null;
 let coinMotion = false;
 // 방금 뽑은 카드. waiting이면 앞면을 읽고 직접 넘길 때까지 다음 창을 열지 않는다.
 let drawnCard = null;
@@ -419,6 +420,67 @@ function finishArrival() {
   session.phase = "done";
 }
 
+function victoryReason(id) {
+  if (hasAll(tourists, id)) return "관광지 독점";
+  if (GROUPS.filter((_, group) => hasAll(tiles.filter(tile => tile.group === group), id)).length >= 3) return "트리플 독점";
+  return [0, 1, 2, 3].some(index => hasAll(purchasable.filter(tile => tile.line === index), id)) ? "라인 독점" : null;
+}
+
+// 한 곳만 더 사면 이기는 사람과 그 칸을 찾는다. 살 수도 인수할 수도 없는 칸은 뺀다.
+function winningTiles() {
+  if (!session || session.monopolyVictory === false || session.phase === "won") return [];
+  const open = purchasable.filter(tile => estate(tile.id).owner === null ||
+    (session.allowTakeover !== false && tile.kind === "city" && !estate(tile.id).buildings.includes(4)));
+  return session.accounts.flatMap((account, id) => !account.alive || victoryReason(id) ? [] : open.flatMap(tile => {
+    const property = estate(tile.id);
+    const { owner } = property;
+    if (owner === id) return [];
+    property.owner = id;
+    const reason = victoryReason(id);
+    property.owner = owner;
+    return reason ? [{ owner: id, tile, reason }] : [];
+  }));
+}
+
+const COLOR_SETS = [
+  ...GROUPS.map(({ name, tile: color }, group) => ({ name, color, tiles: tiles.filter(tile => tile.group === group) })),
+  { name: "섬", color: "#1f8f86", tiles: islands }, { name: "해변", color: "#c2607a", tiles: beaches },
+];
+
+// 방금 한 일로 새로 생긴 독점과 승리 직전 상황이다. 다음 조작을 할 때까지 창에 알린다.
+function findNews(before, nearBefore) {
+  if (!before || session.phase === "won") return null;
+  const sets = COLOR_SETS.flatMap(set => {
+    const { owner } = estate(set.tiles[0].id);
+    const complete = owner !== null && hasAll(set.tiles, owner);
+    return complete && !set.tiles.every(tile => before.estates[tile.id].owner === owner) ? [{ ...set, owner }] : [];
+  });
+  const near = winningTiles().filter(({ owner, tile }) => !nearBefore.some(old => old.owner === owner && old.tile === tile));
+  return sets.length || near.length ? { sets, near, fresh: true } : null;
+}
+
+function newsLines() {
+  if (!news) return "";
+  const name = owner => escapeText(seat(owner).name);
+  const sets = news.sets.map(({ name: label, color, owner }) =>
+    `<p class="news" style="--g:${color}" role="status"><b>${label} 독점 완성!</b> <small>${name(owner)} · 통행료 2배</small></p>`);
+  const near = [...new Set(news.near.map(({ owner }) => owner))].map(owner => {
+    const goals = news.near.filter(item => item.owner === owner);
+    return `<p class="news news--near" role="status"><b>★ ${name(owner)}, 한 곳만 더 사면 승리!</b> <small>${goals.map(({ tile }) => tile.name).join(" 또는 ")}</small></p>`;
+  });
+  return [...sets, ...near].join("");
+}
+
+// 승리가 걸린 칸에 멈춘 사람에게 그 사실을 알린다.
+function stakeLine() {
+  if (!["land", "offer"].includes(session?.phase) || diceMotion) return "";
+  const stakes = winningTiles().filter(({ tile }) => tile.id === current().pos);
+  const mine = stakes.find(({ owner }) => owner === acting());
+  if (mine) return `<p class="news news--near" role="status"><b>★ 이 땅을 사면 승리!</b> <small>${mine.reason}</small></p>`;
+  const rivals = [...new Set(stakes.map(({ owner }) => escapeText(seat(owner).name)))];
+  return rivals.length ? `<p class="news news--near" role="status"><b>★ ${rivals.join(", ")}의 승리가 걸린 땅이에요</b></p>` : "";
+}
+
 function announceVictory(byTime = false, quiet = false) {
   const active = session.accounts.map((account, id) => ({ ...account, id })).filter(account => account.alive);
   let winners;
@@ -430,9 +492,7 @@ function announceVictory(byTime = false, quiet = false) {
     winners = [];
   } else {
     winners = active.flatMap(({ id, name }) => {
-      const monopoly = GROUPS.filter((_, group) => hasAll(tiles.filter(tile => tile.group === group), id)).length;
-      const line = [0, 1, 2, 3].some(index => hasAll(purchasable.filter(tile => tile.line === index), id));
-      const reason = hasAll(tourists, id) ? "관광지 독점" : monopoly >= 3 ? "트리플 독점" : line ? "라인 독점" : null;
+      const reason = victoryReason(id);
       return reason ? [[name, reason]] : [];
     });
   }
@@ -943,6 +1003,9 @@ function newPieces(before) {
   return placed;
 }
 
+// 시작 자금 200만을 기준으로 아픈 통행료를 나눈다.
+const tollTier = amount => amount >= 1_000_000 ? 2 : amount >= 300_000 ? 1 : 0;
+
 function gameActionFeedback(action, id, before) {
   if (!before || !session) return null;
   if (action === "useFortune" && before.phase === "salary") action = "boost";
@@ -955,7 +1018,8 @@ function gameActionFeedback(action, id, before) {
     kind: "cash", label: money(entry.amount), from: { account: entry.from }, to: { account: entry.to },
   }));
   if (action === "pay") {
-    visual = before.debt?.after === "offer" ? { kind: "toll", label: "통행료 이체", sign: "−" }
+    const tier = tollTier(transaction?.amount ?? 0);
+    visual = before.debt?.after === "offer" ? { kind: "toll", label: ["통행료 이체", "큰 통행료!", "엄청난 통행료!"][tier], sign: "−", tier }
       : { kind: "toll", label: "세금 납부", sign: "−" };
     tile = tiles[current().pos];
   }
@@ -1056,7 +1120,58 @@ function playActionFeedback(feedback) {
       node.addEventListener("animationend", () => node.remove(), { once: true });
       actionEffects.append(node);
     }
+    if (feedback.tier && flow.kind === "cash") showerCoins(start, end, feedback.tier);
   });
+}
+
+// 큰 통행료는 동전이 줄지어 날아간다. 돈 표시와 같은 때에 끝난다.
+function showerCoins(start, end, tier) {
+  const count = tier * 9;
+  for (let index = 0; index < count; index += 1) {
+    const coin = document.createElement("span");
+    coin.className = "effect-coin";
+    coin.textContent = "Ⓜ";
+    const spread = () => (Math.random() - .5) * 70;
+    coin.style.left = `${start.x + spread()}px`;
+    coin.style.top = `${start.y + spread() * .5}px`;
+    actionEffects.append(coin);
+    const x = end.x - start.x + spread();
+    const y = end.y - start.y + spread() * .5;
+    coin.animate([
+      { opacity: 0, transform: "translate(-50%,-50%) scale(.5)" },
+      { opacity: 1, transform: "translate(-50%,-50%) scale(1.1)", offset: .15 },
+      { opacity: 1, transform: `translate(calc(-50% + ${x / 2}px),calc(-50% + ${y / 2 - 60 - Math.random() * 60}px)) rotate(180deg)`, offset: .55 },
+      { opacity: 1, transform: `translate(calc(-50% + ${x}px),calc(-50% + ${y}px)) rotate(360deg)`, offset: .92 },
+      { opacity: 0, transform: `translate(calc(-50% + ${x}px),calc(-50% + ${y}px)) scale(1.5)` },
+    ], { duration: 720, delay: index / count * 330, easing: "ease-in-out", fill: "both" }).finished.then(() => coin.remove(), () => coin.remove());
+  }
+}
+
+// 칸 위에 짧은 글자를 띄운다.
+function popOver(tile, text, style = "") {
+  const rect = effectAnchor({ tile })?.getBoundingClientRect();
+  if (!rect || !actionEffects) return;
+  const pop = document.createElement("span");
+  pop.className = `pop ${style}`;
+  pop.textContent = text;
+  pop.style.left = `${rect.left + rect.width / 2}px`;
+  pop.style.top = `${rect.top + rect.height / 2}px`;
+  pop.addEventListener("animationend", () => pop.remove(), { once: true });
+  actionEffects.append(pop);
+}
+
+// 말이 멈춘 칸이 나에게 어떤 곳인지 바로 알려 준다.
+function showArrival(player) {
+  if (!session || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+  const pawn = session.players[player];
+  const tile = tiles[pawn.pos];
+  const owner = isProperty(tile) ? estate(tile.id).owner : null;
+  const due = pendingToll();
+  if (!isProperty(tile)) popOver(tile.id, tile.kind === "tax" ? "세금!" : tile.kind === "card" ? "포춘카드!" : `${tile.name}!`);
+  else if (owner === null) popOver(tile.id, "빈 땅!", "pop--open");
+  else if (owner === pawn.account) popOver(tile.id, session.team ? "우리 땅!" : "내 땅!", "pop--mine");
+  else popOver(tile.id, due ? `통행료 ${short(due.amount)}` : "통행료!", "pop--toll");
+  if (isProperty(tile) && owner !== null) playSound(owner === pawn.account ? "mine" : "trap", 80);
 }
 
 const COIN_REWARDS = [0, 400_000, 800_000, 1_600_000];
@@ -1113,9 +1228,9 @@ function pieceRow(kinds, placed = []) {
     ? `<span class="drop ${kind === "landmark" ? "drop--landmark" : ""}" style="--order:${placed.indexOf(kind)}">${miniature(kind)}</span>` : miniature(kind)).join("")}</span>`;
 }
 
-function pawnIcon(index, name, state = "") {
+function pawnIcon(index, name, state = "", extra = "") {
   return `<span class="face ${state}" style="--c:${tokenColor(index)}" data-pawn="${index}" ${name ? `title="${escapeText(name)}"` : ""} aria-hidden="true">
-    <img src="${PORTRAITS[index]}" alt="" width="256" height="256" draggable="false"><b>${index + 1}</b></span>`;
+    <img src="${PORTRAITS[index]}" alt="" width="256" height="256" draggable="false"><b>${index + 1}</b>${extra}</span>`;
 }
 
 function ownerChip(owner) {
@@ -1249,7 +1364,7 @@ function tollWindow(due) {
   return { style: "two", body: `${windowHead(`<span>${escapeText(current().name)}</span> · ${due.tile.name} 도착`)}
     <div class="col">${tollRoute(due)}<div class="bill">${tollLines(due.tile).map(line => `<div><span>${line.label}</span><span>${short(line.amount)}</span></div>`).join("")}
       ${factors.map(({ label, factor }) => `<div class="${factor < 1 ? "off" : "times"}"><span>${label}</span><span>${factorText(factor)}</span></div>`).join("")}
-      <div class="sum"><span>통행료</span><span>${short(due.amount)}</span></div></div></div>
+      <div class="sum sum--${tollTier(due.amount)}"><span>${["통행료", "큰 통행료!", "엄청난 통행료!"][tollTier(due.amount)]}</span><span>${short(due.amount)}</span></div></div></div>
     <div class="col">
       <div>${balanceLines(due.amount)}</div>
       ${heldOffer()}${button(due.amount ? `${short(due.amount)} 내기` : "0원 확인", "pay", "", heldAction(acting()) ? "even" : "primary")}
@@ -1384,6 +1499,12 @@ function motionWindow() {
     <p class="dice-total" role="status">${first} + ${second} = <b>${first + second}</b>${first === second ? " · 더블!" : ""}</p>` };
 }
 
+// 차례인 사람의 돈과 땅을 주사위 창에서 바로 읽게 한다.
+function turnSummary() {
+  const whose = session.team ? "우리 팀" : "내";
+  return `<p class="turn-summary"><span>${whose} 돈 <b>${number.format(funds())}</b></span><span>${whose} 땅 <b>${purchasable.filter(tile => estate(tile.id).owner === acting()).length}곳</b></span></p>`;
+}
+
 function rollWindow() {
   const pawn = current();
   if (pawn.jail) {
@@ -1393,7 +1514,7 @@ function rollWindow() {
       ${heldOffer()}${button("주사위 굴려 탈출하기", "throwDice", "", "primary")}
       <div class="action-grid">${button(`보석금 ${short(TAX)} 내기`, "bail", "", "", poor, poor ? "잔액이 부족해요" : "바로 풀려나 주사위를 굴려요")}</div>` };
   }
-  return { style: "plain", body: `${windowHead(`${escapeText(pawn.name)} 차례예요`)}
+  return { style: "plain", body: `${windowHead(`${escapeText(pawn.name)} 차례예요`)}${turnSummary()}
     <div class="dice" aria-hidden="true">${diceFaces(null)}</div>${heldOffer()}${button("주사위 굴리기", "throwDice", "", "primary")}` };
 }
 
@@ -1676,12 +1797,18 @@ function hopPawn(start) {
   ], options);
 }
 
+// 뛰는 말 위에 남은 칸 수를 띄운다.
+function stepsLeft() {
+  const left = diceMotion.distance - diceMotion.step;
+  return left > 0 ? `<span class="steps">${left}</span>` : "";
+}
+
 function boardPawns(id, occupants) {
   const [row, col] = position(id);
   const side = (row === 1 ? "n" : row === 9 ? "s" : "") + (col === 1 ? "w" : col === 9 ? "e" : "");
   const active = session.phase === "won" ? -1 : playerIndex();
   return `<span class="pawns pawns--${side}" data-pawn-tile="${id}" aria-hidden="true" style="grid-area:${row}/${col}">${occupants.map(({ index, name, moving }) =>
-    pawnIcon(index, name, `${index === active ? "face--turn" : ""} ${moving ? "face--hop" : ""}`)).join("")}</span>`;
+    pawnIcon(index, name, `${index === active ? "face--turn" : ""} ${index === active && !side[1] && !diceMotion ? "face--tail" : ""} ${moving ? "face--hop" : ""}`, moving ? stepsLeft() : "")).join("")}</span>`;
 }
 
 function tileBody(tile, property, placed) {
@@ -1702,6 +1829,9 @@ function renderBoard(due = pendingToll()) {
   const candidates = new Set(active?.choices.map(tile => tile.id));
   const occupantsByTile = boardOccupants();
   const onBoard = !diceMotion || diceMotion.position === null;
+  const near = winningTiles();
+  const turnOwner = session && session.phase !== "won" ? acting() : null;
+  const fresh = new Set(news?.fresh ? news.sets.flatMap(set => set.tiles.map(tile => tile.id)) : []);
   // 건물이 떨어지는 효과는 한 번만 보여 준다. 증서를 열고 닫아 다시 그릴 때는 반복하지 않는다.
   const placed = actionFeedback?.placed ?? {};
   if (actionFeedback) actionFeedback.placed = {};
@@ -1718,19 +1848,23 @@ function renderBoard(due = pendingToll()) {
     const candidate = candidates.has(tile.id);
     const picked = candidate && session.cityPicks?.[active.key] === tile.id;
     const attacked = session?.attack?.target === tile.id;
-    const classes = ["tile", special ? "tile--special" : "", tile.id % 8 ? "" : `tile--corner tile--${tile.kind}`, owner === null ? "" : "tile--owned",
-      here ? "tile--here" : "", onTrail ? "tile--trail" : "", session?.phase === "move" && session.target === tile.id ? "tile--target" : "",
+    const classes = ["tile", special ? "tile--special" : "", tile.id % 8 ? "" : `tile--corner tile--${tile.kind}`, owner === null ? "" : "tile--owned", owner !== null && owner === turnOwner ? "tile--mine" : "",
+      here ? "tile--here" : "", here && !diceMotion && session.phase === "roll" ? "tile--wait" : "", onTrail ? "tile--trail" : "", session?.phase === "move" && session.target === tile.id ? "tile--target" : "",
       candidate ? "tile--candidate" : active ? "tile--dim" : "", picked || attacked ? "tile--picked" : "",
-      actionFeedback?.tile === tile.id ? "tile--feedback" : "", placed[tile.id] ? "tile--building" : ""].filter(Boolean).join(" ");
+      actionFeedback?.tile === tile.id ? "tile--feedback" : "", placed[tile.id] ? "tile--building" : "", fresh.has(tile.id) ? "tile--set" : ""].filter(Boolean).join(" ");
     const structures = owner === null ? "" : development(tile, property).label;
+    const hunters = [...new Set(near.filter(item => item.tile === tile).map(item => item.owner))];
+    const goal = session?.phase === "move" && session.target === tile.id;
     const label = [`${tile.id}번 ${tile.name}`, tile.kind === "city" ? `${GROUPS[tile.group].name} 그룹` : "", owner === null ? "" : `${seat(owner).name} 소유`, structures,
       ...events.map(event => event.detail), occupants.length ? "말 " + occupants.map(({ index, name }) => `${index + 1}번 ${name}`).join(", ") : "",
-      here ? "현재 위치" : "", attacked ? "공격 대상" : ""].filter(Boolean).join(", ");
+      here ? "현재 위치" : "", attacked ? "공격 대상" : "", ...hunters.map(id => `${seat(id).name}의 승리가 걸린 칸`)].filter(Boolean).join(", ");
     return `<button type="button" class="${classes}" data-action="tile" data-value="${tile.id}" style="grid-area:${row}/${col};${paint(tile, owner)}"
       ${here ? 'aria-current="location"' : ""} ${candidate ? `aria-pressed="${picked}"` : ""} aria-label="${escapeText(label)}">
       ${special ? `<i aria-hidden="true">${special[0]}</i>${tile.name}<small>${special[1]}</small>`
         : `<span class="tile-name">${owner === null ? "" : ownerChip(owner)}${tile.name}</span><span class="tile-body">${tileBody(tile, property, placed[tile.id])}</span>`}
-      ${attacked ? '<span class="tile-attack">공격 대상</span>' : ""}</button>`;
+      ${hunters.map((id, order) => `<span class="tile-star" style="--own:${accountColor(id)};--order:${order}">★</span>`).join("")}
+      ${attacked ? '<span class="tile-attack">공격 대상</span>' : goal ? '<span class="tile-attack tile-goal">도착</span>'
+        : here && !diceMotion ? `<span class="tile-attack tile-goal tile-now ${row === 1 && tile.id % 8 ? "tile-now--north" : ""}">여기</span>` : ""}</button>`;
   }).join("");
   const { style, body } = turnWindow(due);
   const flipping = deedView === null && drawnCard?.turning;
@@ -1741,8 +1875,10 @@ function renderBoard(due = pendingToll()) {
   const warning = message ? `<p class="warning" role="status">${escapeText(message)}</p>` : "";
   const lastRound = session?.lastRound && ["roll", "done"].includes(session.phase)
     ? `<p class="warning" role="status">시간이 끝났어요 · ${isFinalTurn() ? "마지막 차례예요" : "이번 바퀴까지만 해요"}</p>` : "";
-  const notes = style === "moving" || deedView !== null ? "" : `${receipt()}${lastRound}${warning}`;
-  board.innerHTML = `<div class="center"><section id="turn-controls" class="window window--${style.split(" ").join(" window--")} ${flipping ? "window--flip" : key === shownWindow || diceMotion?.rolling ? "" : "window--arrive"}" aria-live="polite">${notes}${body}</section>
+  const stake = stakeLine();
+  const notes = style === "moving" || deedView !== null ? "" : `${stake || receipt()}${newsLines()}${lastRound}${warning}`;
+  board.innerHTML = `<div class="center"><section id="turn-controls" class="window window--${style.split(" ").join(" window--")} ${flipping ? "window--flip" : key === shownWindow || diceMotion?.rolling ? "" : "window--arrive"} ${turnOwner !== null && style !== "moving" ? "window--turn" : ""}"
+    ${turnOwner === null ? "" : `style="--turn:${accountColor(turnOwner)}"`} aria-live="polite">${notes}${body}</section>
     ${usesBank ? '<span class="bank" data-effect-bank aria-hidden="true">Ⓜ 은행</span>' : ""}</div>${squares}
     ${[...occupantsByTile].map(([id, occupants]) => boardPawns(id, occupants)).join("")}`;
   shownWindow = key;
@@ -1825,13 +1961,17 @@ function seatPanel(element, index, due, roomy) {
   const receives = due?.owner === player.account;
   const deeds = deedHand(index);
   const delta = actionFeedback?.deltas[player.account];
+  const near = winningTiles().some(({ owner }) => owner === player.account);
   element.classList.toggle("seat--active", active);
   element.classList.toggle("seat--receives", receives);
+  const mate = !active && session.phase !== "won" && player.account === acting();
+  element.classList.toggle("seat--mate", mate);
+  element.classList.toggle("seat--rest", !active && !mate && !receives && session.phase !== "won");
   element.classList.toggle("seat--out", !account.alive);
   element.dataset.effectPlayer = index;
   element.setAttribute("aria-label", `${player.name} 자리`);
   element.innerHTML = `<div class="who">${pawnIcon(index, player.name)}<strong title="${escapeText(player.name)}"><span>${escapeText(player.name)}</span>${active ? "<em>차례</em>" : ""}</strong>
-    <small>${session.team ? `${escapeText(account.name)} 공동` : `도시 ${deeds.length}곳`}</small>
+    <small ${near ? 'class="near" title="한 곳만 더 사면 승리"' : ""}>${near ? "★ 한 곳 남음" : session.team ? `${escapeText(account.name)} 공동` : `도시 ${deeds.length}곳`}</small>
     <span class="cash">${account.alive ? number.format(account.cash) : "파산"}${delta ? `<span class="delta ${delta > 0 ? "delta--gain" : ""}">${delta > 0 ? "+" : "−"}${short(Math.abs(delta))}</span>` : ""}</span></div>
     <div class="deeds ${deeds.length > roomy ? "deeds--many" : ""}" style="--columns:${Math.ceil(deeds.length / 2)}">${deeds.map(tile => ownedDeed(tile, receives ? due.tile.id : null)).join("")}</div>
     ${account.alive ? heldCard(player) : ""}`;
@@ -1973,7 +2113,7 @@ function render() {
   startLastRound();
   const focusKey = controlKey(document.activeElement);
   const previousWindow = shownWindow;
-  if (!actionFeedback) actionEffects?.replaceChildren();
+  if (!actionFeedback) for (const node of [...actionEffects?.children ?? []]) if (!node.matches(".pop")) node.remove();
   const due = pendingToll();
   renderSeats(due);
   renderBoard(due);
@@ -1991,6 +2131,7 @@ function render() {
 function mutate(callback, action, id) {
   const before = session ? structuredClone(session) : null;
   const lastFeedback = actionFeedback;
+  const nearBefore = winningTiles();
   message = "";
   deedView = null;
   drawnCard = null;
@@ -2002,6 +2143,7 @@ function mutate(callback, action, id) {
       actionFeedback = gameActionFeedback(action, id, before);
       if (before && session.monopolyVictory !== false && session.phase !== "won" &&
           purchasable.some(tile => before.estates[tile.id].owner !== estate(tile.id).owner)) announceVictory(false, true);
+      news = findNews(before, nearBefore);
       persist();
     }
   } catch (error) {
@@ -2013,6 +2155,11 @@ function mutate(callback, action, id) {
     playActionFeedback(actionFeedback);
     playFeedbackSound(actionFeedback);
   }
+  if (news?.fresh) {
+    news.fresh = false;
+    playSound(news.sets.length ? "monopoly" : "near", 950);
+  }
+  if (before && session?.players.length === before.players.length && before.players[before.order[before.cursor]].pos !== session.players[before.order[before.cursor]].pos) showArrival(before.order[before.cursor]);
 }
 
 // 효과음은 파일 없이 브라우저가 바로 만들어 낸다. 켜고 끈 상태는 게임과 따로 이 브라우저에 저장한다.
@@ -2073,8 +2220,9 @@ const SOUNDS = {
     noise(at + after, 2400 + Math.random() * 1200, .05, volume, { width: 2 });
     tone(at + after, 520 + Math.random() * 160, .05, volume * .5, { type: "triangle", slide: 260 });
   }),
-  step: (at, last) => {
-    tone(at, last ? 620 : 480, last ? .16 : .09, last ? .5 : .38, { type: "triangle", slide: last ? 310 : 260 });
+  // 칸을 지날 때마다 음이 조금씩 올라간다.
+  step: (at, { last, index }) => {
+    tone(at, (last ? 620 : 440) * 2 ** (index / 14), last ? .16 : .09, last ? .5 : .38, { type: "triangle", slide: last ? 310 : 260 });
     noise(at, 1500, .03, .25);
   },
   jail: at => {
@@ -2110,6 +2258,20 @@ const SOUNDS = {
     noise(at + .44, 3000, .12, .3, { slide: 1400 });
     tone(at + .82, 784, .3, .2, { type: "triangle" });
   },
+  jackpot: (at, tier) => {
+    for (let index = 0; index < 5 + tier * 4; index += 1) tone(at - .3 + index * .07, 1319 + index % 4 * 260, .2, .17);
+    tone(at, 110, .45, .4 + tier * .2, { slide: 50 });
+    noise(at, 5200, .4, .16);
+    SOUNDS.cash(at + .1);
+  },
+  monopoly: at => {
+    melody(at, [523, 659, 784], .09, .3, .24, "triangle");
+    [784, 988, 1175].forEach(pitch => tone(at + .29, pitch, .7, .15, { type: "triangle" }));
+  },
+  near: at => [0, .22].forEach(after => [440, 622].forEach(pitch => tone(at + after, pitch, .19, .18, { type: "triangle" }))),
+  lap: at => melody(at, [784, 1047], .08, .25, .18, "triangle"),
+  mine: at => melody(at, [659, 988], .09, .25, .2, "triangle"),
+  trap: at => melody(at, [294, 220], .12, .24, .3, "triangle"),
   coin: at => [0, .1, .2, .3, .4, .5].forEach(after => tone(at + after, 2637, .09, .13)),
   success: at => melody(at, [784, 1047, 1319], .08, .3, .24, "triangle"),
   failure: at => melody(at, [392, 311], .16, .32, .26, "triangle"),
@@ -2134,7 +2296,7 @@ function playFeedbackSound(feedback) {
   // 여러 개가 한꺼번에 도착하면 종류마다 한 번만 낸다.
   for (const kind of new Set(feedback.flows.map(flow => flow.kind))) {
     const order = Math.min(feedback.flows.findIndex(flow => flow.kind === kind), 4);
-    playSound(kind, still ? 420 : order * 170 + 660);
+    playSound(kind === "cash" && feedback.tier ? "jackpot" : kind, still ? 420 : order * 170 + 660, feedback.tier);
   }
   // 칸에 떨어지는 건물이 바닥에 닿는 때다. styles.css의 .drop과 맞춘다.
   feedback.pieces.forEach((piece, index) => playSound(piece === "landmark" ? "landmark" : "build", (still ? 420 : 650) + index * 320));
@@ -2173,6 +2335,7 @@ async function throwDice(eyes = randomDice()) {
   diceMotion = { rolling: true, eyes, player: playerIndex(), position: null, step: 0, jail: current().jail };
   message = "";
   actionFeedback = null;
+  news = null;
   buildDraft = [];
   deedView = null;
   try {
@@ -2198,7 +2361,11 @@ async function throwDice(eyes = randomDice()) {
           const start = movingPawn()?.getBoundingClientRect();
           renderBoard();
           hopPawn(start);
-          playSound(sentToJail ? "jail" : "step", HOP_TIME * .8, index === path.length - 1);
+          playSound(sentToJail ? "jail" : "step", HOP_TIME * .8, { index, last: index === path.length - 1 });
+          if (tile === 0 && index < path.length - 1) {
+            popOver(0, "한 바퀴!", "pop--mine");
+            playSound("lap", HOP_TIME);
+          }
           await waitForAnimation(STEP_TIME);
         }
       }
@@ -2210,8 +2377,10 @@ async function throwDice(eyes = randomDice()) {
     session = before;
     message = error.message || "주사위를 굴리지 못했습니다.";
   } finally {
+    const { player } = diceMotion;
     diceMotion = null;
     render();
+    if (session.players[player].pos !== before.players[player].pos) showArrival(player);
   }
 }
 
@@ -2338,6 +2507,7 @@ document.addEventListener("click", event => {
     previous = null;
     drawnCard = null;
     actionFeedback = null;
+    news = null;
     buildDraft = [];
     deedView = null;
     message = "직전 조작을 되돌렸습니다.";
@@ -2351,6 +2521,7 @@ document.addEventListener("click", event => {
     session = null;
     previous = null;
     actionFeedback = null;
+    news = null;
     message = "";
     persist();
     render();

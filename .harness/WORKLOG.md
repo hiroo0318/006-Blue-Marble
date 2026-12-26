@@ -1,5 +1,17 @@
 # 작업 인계 기록
 
+### 2026-12-26 · Claude Code · 차례인 사람 강조
+
+- 완료: 차례인 자리의 색과 크기, 내 땅 테두리, 지금 있는 칸의 `여기` 띠와 말 꼬리, 가운데 창의 색 띠와 돈, 땅 수를 넣었다.
+- 검증: 로컬 브라우저 1366×768에서 32칸에 말을 하나씩 세워 겹침을 검사했다. 주사위, 구매, 통행료, 포춘카드, 세계여행 창은 개인전으로, 무인도 창과 출발 칸은 팀전으로 보았다. 1920×1080은 개인전 주사위 창을 보았다. 자동 진행은 팀전과 4인 개인전 180단계씩, 2인전은 승리까지 돌려 오류가 없었다. 칸이 천천히 깜빡이는 움직임은 멈춘 화면으로만 보았다.
+- 미해결 및 다음 단계: 사용자가 실제로 해 보며 의견을 준다. 증서, 무인도, 통행료 창이 길 때 말이 창 가장자리에 조금 겹친다.
+
+### 2026-12-26 · Claude Code · 독점 알림, 큰 통행료, 이동 효과
+
+- 완료: 독점 완성과 승리 직전 알림, 승리가 걸린 칸의 별, 통행료 단계별 동전과 소리, 남은 칸 수와 도착 표시, 출발 통과와 멈춘 칸의 글자를 넣었다.
+- 검증: 로컬 브라우저 1366×768에서 독점 완성, 승리 직전, 승리 확정, 되돌리기, 독점 승리 끄기, 20만·32만·128만 통행료, 출발을 지나는 이동을 확인했다. 1920×1080은 독점과 승리 직전 알림이 함께 나오는 팀전 화면을 보았다. 자동 진행은 팀전 한 판, 4인 개인전 두 판을 180단계씩, 2인전 한 판을 승리까지 돌려 오류가 없었다. 효과는 장면을 멈춰서 보았고 실제 속도의 느낌과 소리는 듣지 않았다.
+- 미해결 및 다음 단계: 사용자가 실제로 해 보며 의견을 준다. 알림이 여러 줄이면 아래쪽 칸의 말이 창 아래 끝에 조금 겹친다.
+
 ### 2026-12-26 · Claude Code · 통행료 창의 이름
 
 - 완료: 통행료 창에 내는 사람과 받는 사람의 이름을 넣고 계산서 위로 옮겼다. 제목의 땅 주인 이름을 차례인 사람의 이름으로 바꿨다.
@@ -163,14 +175,3 @@
 
 - 완료: 공격 카드, 제한 시간, 독점 즉시 승리를 시작 옵션에 추가했다. 축전·여행·건설·포춘의 도시 선택을 보드 칸과 중앙 카드로 옮겼다. 데스크톱 우측 조작 영역의 윗선을 위쪽 플레이어에 맞추고, 4인 좌석을 시계 방향으로 배치했다.
 - 검증: Node로 공격 카드 제외, 제한 시간 종료와 팀 동률, 독점 해제, 후보 도시와 확정 흐름, 자리 및 턴 순서를 검사했다. Safari에서 시각적 정렬은 직접 확인하지 못했다.
-
-### 2026-12-21 · Codex · 플레이어 캐릭터 4종
-
-- 완료: 내장 ImageGen으로 만든 투명 초상화 4종을 `assets/player-1-green.webp`부터 `assets/player-4-violet.webp`까지 저장했다. 이름 입력, 보드 말, 자리와 현재 차례 표시에 플레이어 번호와 같은 캐릭터를 연결했다.
-- 검증: 네 WebP의 해상도·투명도와 코드 경로를 확인했다. 기존 Node 게임 검증을 다시 실행했다.
-- 이미지 프롬프트: `An original four-character player-piece sprite atlas for a family tabletop travel game. Genuine transparent background, square 2x2 atlas with four isolated character bust portraits centered in four equal quadrants, generous transparent gutter and generous margins around each portrait for cropping. Upper left: jade-green forest ranger with a broad leaf-shaped cap and green neckerchief. Upper right: terracotta-red railway conductor with a rounded red cap and small brass pin. Lower left: cobalt-blue seafarer with a blue knit watch cap and sailor's jacket. Lower right: violet stargazer with a purple hood and a small golden star clasp. Each character is an adult with a friendly, distinct face and a strong individual silhouette. Warm toy-like painted resin, chunky clean shapes, three-quarter view facing slightly forward, consistent camera, scale and head height, vivid color blocks readable at small UI sizes. Frame each only from head to chest. No plinths, frames, cards, backgrounds, graphics, shadows outside the objects, text, numbers, labels, or existing characters.`
-
-### 2026-12-21 · Codex · 플레이어 카드 영역과 게임판 모서리 정렬
-
-- 완료: 데스크톱에서 보드의 가로세로 기준값을 자리 영역과 공유하도록 바꿨다. 상하 증서는 한 줄로 가로 스크롤하고 좌우 증서는 한 줄로 세로 스크롤한다.
-- 검증: 같은 CSS 값으로 보드 면과 자리 영역을 정렬하고 카드 방향을 구분했는지 확인했다. 기존 Node 게임 검증을 다시 실행했다. 브라우저 화면은 직접 검증하지 못했다.
