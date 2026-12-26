@@ -1130,8 +1130,7 @@ function pendingToll() {
   const debt = session?.debt;
   if (session?.phase !== "pay" || debt?.after !== "offer" || diceMotion) return null;
   const tile = tiles[current().pos];
-  return { tile, owner: debt.to, amount: debt.amount,
-    recipient: session.players.findIndex(player => player.account === debt.to) };
+  return { tile, owner: debt.to, amount: debt.amount };
 }
 
 // 산 뒤나 지은 뒤에 받을 통행료를 미리 계산하고 원래 상태로 되돌린다.
@@ -1237,13 +1236,21 @@ function heldOffer() {
   return `${choose}<button type="button" class="card-offer" data-action="useFortune" data-value="${account}"><i aria-hidden="true">◆</i><span><small>${session.team ? "우리 팀" : "내"} 보관 카드 · ${cards[held][0]}</small>${effect}</span></button>`;
 }
 
+// 누가 누구에게 얼마를 내는지 말과 이름으로 보여 준다. 팀전에서는 받는 팀의 말을 모두 놓는다.
+function tollRoute(due) {
+  const owners = session.players.flatMap((player, index) => player.account === due.owner ? [index] : []);
+  const side = (pawns, name, verb) => `<div class="party"><span>${pawns.map(index => pawnIcon(index)).join("")}</span><b>${escapeText(name)}</b><small>${verb}</small></div>`;
+  return `<div class="route">${side([playerIndex()], current().name, "내요")}
+    <span class="flow">${due.amount ? short(due.amount) : "0원"}<i aria-hidden="true">→</i></span>${side(owners, seat(due.owner).name, "받아요")}</div>`;
+}
+
 function tollWindow(due) {
   const factors = tollFactors(due.tile, session.debt.card);
-  return { style: "two", body: `${windowHead(`${due.tile.name} · ${escapeText(seat(due.owner).name)} 땅`)}
-    <div class="bill">${tollLines(due.tile).map(line => `<div><span>${line.label}</span><span>${short(line.amount)}</span></div>`).join("")}
+  return { style: "two", body: `${windowHead(`<span>${escapeText(current().name)}</span> · ${due.tile.name} 도착`)}
+    <div class="col">${tollRoute(due)}<div class="bill">${tollLines(due.tile).map(line => `<div><span>${line.label}</span><span>${short(line.amount)}</span></div>`).join("")}
       ${factors.map(({ label, factor }) => `<div class="${factor < 1 ? "off" : "times"}"><span>${label}</span><span>${factorText(factor)}</span></div>`).join("")}
-      <div class="sum"><span>통행료</span><span>${short(due.amount)}</span></div></div>
-    <div class="col"><div class="route" aria-hidden="true">${pawnIcon(playerIndex())}→${pawnIcon(due.recipient)}</div>
+      <div class="sum"><span>통행료</span><span>${short(due.amount)}</span></div></div></div>
+    <div class="col">
       <div>${balanceLines(due.amount)}</div>
       ${heldOffer()}${button(due.amount ? `${short(due.amount)} 내기` : "0원 확인", "pay", "", heldAction(acting()) ? "even" : "primary")}
       ${button(`${due.tile.name} 증서 보기`, "deed", due.tile.id)}</div>` };

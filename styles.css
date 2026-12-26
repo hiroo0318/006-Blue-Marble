@@ -60,7 +60,8 @@ label:has(input:is([type=checkbox],[type=radio]):focus){position:relative;z-inde
 .tile--special i{font-style:normal;font-size:1.7em;line-height:1}.tile--special small{font-size:.8em;font-weight:700}
 .tile--corner{font-size:calc(var(--h)*1.75);color:#fff7e4;text-shadow:0 1px 3px #172c25;box-shadow:inset 0 0 0 calc(var(--h)*.25) #f5e0a387;
   background-image:linear-gradient(#112f2d8c,#102420c4),var(--town);background-size:100% 100%,370% auto}
-.tile--corner i{color:#ffe19a}
+/* 말이 설 자리를 비우려고 이름을 바깥쪽 끝에 둔다. */
+.tile--corner{justify-content:flex-end;gap:0;padding-block:calc(var(--h)*.3)}.tile--host,.tile--travel{justify-content:flex-start}.tile--corner i{display:none}
 .tile--start{background-position:center,8% 86%}.tile--prison{background-position:center,97% 94%}.tile--host{background-position:center,56% 61%}.tile--travel{background-position:center,79% 92%}
 .tile--trail{box-shadow:0 0 0 calc(var(--h)*.3) #ffe9a3}
 .tile--here,.tile--target{z-index:2;box-shadow:0 0 0 calc(var(--h)*.45) #ffd23e,0 0 calc(var(--h)*1.6) calc(var(--h)*.5) #ffe88b99}
@@ -93,12 +94,18 @@ label:has(input:is([type=checkbox],[type=radio]):focus){position:relative;z-inde
 .pawns{z-index:4;display:flex;align-items:center;justify-content:center;position:relative;pointer-events:none}
 .pawns--n{align-self:end;transform:translateY(96%)}.pawns--s{align-self:start;transform:translateY(-112%)}
 .pawns--w{justify-self:end;transform:translateX(88%)}.pawns--e{justify-self:start;transform:translateX(-88%)}
-.pawns--nw{place-self:end;transform:translate(100%,96%)}.pawns--ne{place-self:end start;transform:translate(-100%,96%)}
-.pawns--sw{place-self:start end;transform:translate(100%,-112%)}.pawns--se{place-self:start;transform:translate(-100%,-112%)}
+/* 모서리 칸의 말은 칸 안쪽 귀퉁이에 둔다. 판 안으로 밀면 옆 칸에 선 것처럼 보인다. */
+.pawns--nw{place-self:end}.pawns--ne{place-self:end start}.pawns--sw{place-self:start end}.pawns--se{place-self:start}
+.pawns--nw,.pawns--sw{--x:1.1}.pawns--ne,.pawns--se{--x:-1.1}.pawns--nw,.pawns--ne{--y:1}.pawns--sw,.pawns--se{--y:-1.3}
+:is(.pawns--nw,.pawns--ne,.pawns--sw,.pawns--se){transform:translate(calc(var(--h)*var(--x)),calc(var(--h)*var(--y)))}
 .pawns .face+.face{margin-left:calc(var(--h)*-1.2)}
+.pawns:is(.pawns--nw,.pawns--ne,.pawns--sw,.pawns--se) .face{width:calc(var(--h)*3.8);height:calc(var(--h)*3.8);margin:0 calc(var(--h)*-.7)}
 .pawns--w,.pawns--e{flex-direction:column}
 .pawns--w .face+.face,.pawns--e .face+.face{margin:calc(var(--h)*-1.6) 0 0}
 .pawns .face--turn{z-index:1;width:calc(var(--h)*6);height:calc(var(--h)*6);box-shadow:0 0 0 calc(var(--h)*.4) #ffd23e,0 calc(var(--h)*.6) calc(var(--h)*1) #0009;animation:pawn-float 1.65s ease-in-out infinite}
+.pawns:is(.pawns--nw,.pawns--ne,.pawns--sw,.pawns--se) .face--turn{width:calc(var(--h)*4.8);height:calc(var(--h)*4.8)}
+/* 지금 차례인 말이 판 안쪽 끝에 오게 한다. */
+:is(.pawns--nw,.pawns--sw) .face--turn{order:1}:is(.pawns--ne,.pawns--se) .face--turn{order:-1}
 .pawns .face--hop{z-index:2;box-shadow:0 0 0 calc(var(--h)*.4) #ffd23e;transform-origin:50% 100%;animation:none}
 .pawn-shadow{position:absolute;z-index:0;border-radius:50%;background:radial-gradient(closest-side,#050c14bf 45%,#050c1480 76%,#fff3c480 84%,#fff3c400)}
 @keyframes pawn-float{50%{transform:translateY(-6%)}}
@@ -127,8 +134,14 @@ label:has(input:is([type=checkbox],[type=radio]):focus){position:relative;z-inde
 .standings .first{background:#ffeebb}
 .window--moving{align-self:start;grid-auto-flow:column;align-items:center;min-width:0;margin-top:calc(var(--h)*8);padding:calc(var(--h)*.8) calc(var(--h)*2);border-radius:99px;background:#0e2b3de6;color:#fff;font-size:calc(var(--h)*2.2);font-weight:850;box-shadow:none}
 .col{display:grid;gap:calc(var(--h)*.9)}
-.route{display:flex;align-items:center;justify-content:center;gap:calc(var(--h)*2);font-size:calc(var(--h)*3);font-weight:900}
-.route .face{width:calc(var(--h)*6);height:calc(var(--h)*6)}
+.route{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:start;gap:calc(var(--h)*.6);text-align:center}
+.route .party{display:grid;justify-items:center;line-height:1.25}
+.route .face{width:calc(var(--h)*5);height:calc(var(--h)*5)}.route .face+.face{margin-left:calc(var(--h)*-1)}
+.route .party>b{max-width:100%;margin-top:calc(var(--h)*.5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:calc(var(--h)*1.9);font-weight:900}
+.route .party>small{font-size:calc(var(--h)*1.5);font-weight:750;color:#4b6470}
+.route .flow{display:grid;font-size:calc(var(--h)*2);font-weight:950;line-height:1.1;color:#9a3b12}.route .flow i{font-style:normal;font-size:1.6em;line-height:.9;color:var(--ink)}
+/* 긴 이름은 제목에서도 한 줄로 줄인다. */
+.window--two>header h2{min-width:0;display:flex;gap:.25em;white-space:nowrap}.window--two>header h2>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .button{border:2px solid #b8a775;border-radius:calc(var(--h)*1.1);padding:.42em .8em;background:#fffdf6;color:var(--ink);font-weight:850;font-size:calc(var(--h)*1.9);line-height:1.25}
 .button.primary{border:0;border-radius:calc(var(--h)*1.2);padding:.55em .9em;background:linear-gradient(#ffe08a,var(--gold));box-shadow:0 calc(var(--h)*.6) #ba701d;margin-bottom:calc(var(--h)*.6);color:#3c2606;font-size:calc(var(--h)*2.4);font-weight:950}
 .button.primary:active:not(:disabled){transform:translateY(2px)}
