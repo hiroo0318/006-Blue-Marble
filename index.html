@@ -23,6 +23,7 @@
     <section id="board" class="board" aria-label="게임판"></section>
     <aside id="seat-right" class="seat seat--right"></aside>
     <aside id="seat-bottom" class="seat seat--bottom"></aside>
+    <p class="keys"><span><kbd>← ↑ ↓ →</kbd> 고르기</span><span><kbd>Space</kbd> 확정</span><span><kbd>Tab</kbd> 판·자리·메뉴</span><span><kbd>Esc</kbd> 돌아가기</span></p>
   </main>
   <div id="action-effects" aria-hidden="true"></div>
   <dialog id="detail-dialog"><div id="detail-content"></div></dialog>
@@ -36,7 +37,7 @@
       <li>팀은 돈과 도시를 공유합니다. 차례와 말은 각자 관리하며, 같은 팀 도시에서는 통행료가 없습니다.</li>
       <li>마지막으로 남거나 일반 도시 색상 3개, 게임판 한 변, 또는 관광지 5곳을 모두 소유하면 승리합니다. 시간제로 끝낼 때는 잔액을 비교합니다.</li>
     </ul>
-    <p>게임판의 도시나 자리의 증서를 누르면 건물과 금액을 확인할 수 있습니다. 자리의 증서에는 지금 받을 통행료가 적혀 있고, 같은 색을 모두 모으면 금색 테두리가 생깁니다. 공격 카드는 뽑은 차례에 처리하고, 보관 카드는 쓸 수 있는 상황에 선택해 사용합니다. Space 표시가 붙은 버튼은 스페이스바로 실행할 수 있습니다.</p>
+    <p>게임판의 도시나 자리의 증서를 누르면 건물과 금액을 확인할 수 있습니다. 자리의 증서에는 지금 받을 통행료가 적혀 있고, 같은 색을 모두 모으면 금색 테두리가 생깁니다. 공격 카드는 뽑은 차례에 처리하고, 보관 카드는 쓸 수 있는 상황에 선택해 사용합니다. 키보드만으로도 할 수 있습니다. 화살표로 고르고 스페이스바로 확정하며, 고른 것이 없으면 Space 표시가 붙은 버튼이 실행됩니다. 보관 카드를 쓸 수 있을 때는 카드를 쓸지 직접 고릅니다. Tab을 누르면 가운데 창, 게임판, 각자의 자리, 메뉴 순서로 옮겨 가고 Esc를 누르면 가운데 창으로 돌아옵니다.</p>
   </template>
 </body>
 </html>
