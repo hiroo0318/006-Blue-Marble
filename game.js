@@ -10,10 +10,10 @@ const TOURIST_RESALE = 50_000;
 const MAX_BOOST = 5;
 const PIECES = ["#1f7a50", "#c0482f", "#2f63b8", "#7b3fa0"];
 const PORTRAITS = [
-  "./assets/player-1-green.webp",
-  "./assets/player-2-terracotta.webp",
-  "./assets/player-3-blue.webp",
-  "./assets/player-4-violet.webp",
+  "./assets/traveler-1-green.webp",
+  "./assets/traveler-2-terracotta.webp",
+  "./assets/traveler-3-blue.webp",
+  "./assets/traveler-4-violet.webp",
 ];
 const DICE_REST = 700;
 const STEP_TIME = 450;
@@ -1069,7 +1069,7 @@ function pieceRow(kinds) {
 
 function pawnIcon(index, name, state = "") {
   return `<span class="face ${state}" style="--c:${tokenColor(index)}" ${name ? `title="${escapeText(name)}"` : ""} aria-hidden="true">
-    <img src="${PORTRAITS[index]}" alt="" width="192" height="192" draggable="false"><b>${index + 1}</b></span>`;
+    <img src="${PORTRAITS[index]}" alt="" width="256" height="256" draggable="false"><b>${index + 1}</b></span>`;
 }
 
 function ownerChip(owner) {
