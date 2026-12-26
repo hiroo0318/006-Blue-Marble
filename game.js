@@ -396,9 +396,12 @@ function propertyValue(account) {
 function standings() {
   const rows = session.accounts.map((account, id) => {
     const estates = propertyValue(id);
-    return { id, name: account.name, alive: account.alive, cash: account.cash, estates, total: account.cash + estates };
-  }).sort((left, right) => right.alive - left.alive || right.total - left.total);
-  return rows.map(row => ({ ...row, rank: rows.findIndex(other => other.alive === row.alive && other.total === row.total) + 1 }));
+    return { id, name: account.name, alive: account.alive, cash: account.cash, estates, total: account.cash + estates, cities: owned(id).length };
+  });
+  // 재산이 같으면 땅과 건물 값이 큰 쪽, 그것도 같으면 도시가 많은 쪽이 앞선다.
+  const compare = (left, right) => right.alive - left.alive || right.total - left.total || right.estates - left.estates || right.cities - left.cities;
+  rows.sort(compare);
+  return rows.map(row => ({ ...row, rank: rows.findIndex(other => !compare(other, row)) + 1 }));
 }
 
 function dispose(tile, owner) {
@@ -442,22 +445,23 @@ function announceVictory(byTime = false, quiet = false) {
   return true;
 }
 
-function finishElapsedGame() {
-  if (!session?.deadline || session.phase === "won" || diceMotion || coinMotion || Date.now() < session.deadline) return false;
-  session.timeExpired = true;
-  announceVictory(true);
-  actionFeedback = null;
-  previous = null;
-  message = "";
-  if (dialog.open) dialog.close();
+// 제한 시간이 끝난 바퀴를 마지막 바퀴로 삼아 모두 같은 횟수만큼 차례를 갖게 한다.
+function startLastRound() {
+  if (!session?.deadline || session.lastRound || session.phase === "won" || Date.now() < session.deadline) return false;
+  session.lastRound = true;
   persist();
   return true;
+}
+
+function isFinalTurn() {
+  return Boolean(session.lastRound) && session.order.slice(session.cursor + 1).every(index => !seat(session.players[index].account).alive);
 }
 
 function refreshClock() {
   if (clockWakeup !== null) clearTimeout(clockWakeup);
   clockWakeup = null;
-  if (finishElapsedGame()) {
+  // 기다리는 창에는 마지막 바퀴 안내를 바로 띄우고, 다른 창에서는 하던 일을 그대로 둔다.
+  if (startLastRound() && ["roll", "done"].includes(session.phase) && !diceMotion && !coinMotion && !drawnCard) {
     render();
     return;
   }
@@ -468,9 +472,10 @@ function refreshClock() {
   const remaining = Math.max(0, session.deadline - Date.now());
   const seconds = Math.ceil(remaining / 1000);
   const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-  clock.textContent = session.phase === "won" ? (session.timeExpired ? "시간 종료" : "게임 종료") : `남은 시간 ${time}`;
-  clock.classList.toggle("game-clock--urgent", session.phase !== "won" && seconds <= 60);
-  if (session.phase !== "won") clockWakeup = setTimeout(refreshClock, remaining ? (remaining - (seconds - 1) * 1000) : 100);
+  const running = session.phase !== "won";
+  clock.textContent = !running ? (session.timeExpired ? "시간 종료" : "게임 종료") : session.lastRound ? "마지막 바퀴" : `남은 시간 ${time}`;
+  clock.classList.toggle("game-clock--urgent", running && seconds <= 60);
+  if (running && !session.lastRound) clockWakeup = setTimeout(refreshClock, remaining ? (remaining - (seconds - 1) * 1000) : 100);
 }
 
 function requirePayment(label, to, amount, after) {
@@ -598,6 +603,12 @@ function next() {
   const active = session.accounts.filter(account => account.alive);
   if (active.length < 2) {
     announceVictory();
+    return;
+  }
+  startLastRound();
+  if (isFinalTurn()) {
+    session.timeExpired = true;
+    announceVictory(true);
     return;
   }
   do session.cursor = (session.cursor + 1) % session.order.length;
@@ -1526,21 +1537,35 @@ function turnWindow(due) {
     return { style: "plain", body: `${windowHead("월급을 받아요")}<p>출발지를 지나 한 바퀴를 돌았습니다.</p><div>${balanceLines()}</div>${heldOffer()}${button(`월급 ${short(SALARY)} 받기`, "salary", "", heldAction(acting()) ? "even" : "primary")}` };
   }
   if (phase === "won") {
+    const wealth = session.winners.some(([, reason]) => byWealth(reason));
+    const first = standings().filter(({ alive, rank }) => alive && rank === 1);
+    const heading = !wealth ? session.winners.map(([name, reason]) => `<h2>${escapeText(name)} 승리!</h2><p>${reason}</p>`).join("")
+      : first.length > 1 ? `<h2>공동 승리!</h2><p><b>${first.map(({ name }) => escapeText(name)).join(" · ")}</b></p>` : `<h2>${escapeText(first[0].name)} 승리!</h2>`;
     return { style: "plain winner", body: `<p>${session.timeExpired ? "제한 시간이 끝났어요" : "게임이 끝났어요"}</p>
-      ${session.winners.map(([name, reason]) => `<h2>${escapeText(name)} 승리!</h2>${byWealth(reason) ? "" : `<p>${reason}</p>`}`).join("")}${session.winners.some(([, reason]) => byWealth(reason)) ? standingsTable() : ""}${button("새 게임 하기", "askReset", "", "primary")}` };
+      ${heading}${wealth ? standingsTable() : ""}${button("새 게임 하기", "askReset", "", "primary")}` };
   }
   return { style: "plain", body: `${windowHead(session.extra ? "더블! 한 번 더 굴릴 수 있어요" : "차례를 마쳤어요")}
-    ${session.extra ? button("한 번 더 굴리기", "throwDice", "", "primary") : ""}${button("다음 사람에게 넘기기", "next", "", session.extra ? "" : "primary")}` };
+    ${session.extra ? button("한 번 더 굴리기", "throwDice", "", "primary") : ""}${button(isFinalTurn() ? "결과 보기" : "다음 사람에게 넘기기", "next", "", session.extra ? "" : "primary")}` };
 }
 
 // "잔액"은 현금만 비교하던 때에 저장된 결과다.
 const byWealth = reason => reason === "재산" || reason === "잔액";
 
+// 재산이 같은 사람이 있을 때 순위를 가른 기준을 알려 준다.
+function tieNote([first, second]) {
+  if (!second?.alive || first.total !== second.total) return "";
+  if (first.rank === second.rank) return "<p>재산, 땅과 건물 값, 도시 수가 모두 같아요.</p>";
+  const name = escapeText(withParticle(first.name, "이", "가"));
+  return first.estates !== second.estates ? `<p>재산이 같아서 땅과 건물 값이 큰 <b>${name}</b> 이겼어요.</p>`
+    : `<p>재산과 땅·건물 값이 같아서 도시가 많은 <b>${name}</b> 이겼어요. (${first.cities}곳 · ${second.cities}곳)</p>`;
+}
+
 function standingsTable() {
-  const rows = standings().map(({ id, name, alive, rank, cash, estates, total }) => `<tr class="${alive && rank === 1 ? "first" : ""}" style="--own:${accountColor(id)}">
+  const table = standings();
+  const rows = table.map(({ id, name, alive, rank, cash, estates, total }) => `<tr class="${alive && rank === 1 ? "first" : ""}" style="--own:${accountColor(id)}">
     <th scope="row">${alive ? `${rank}위` : "파산"}</th><td>${ownerChip(id)}${escapeText(name)}</td>
     <td>${short(cash)}</td><td>${short(estates)}</td><td>${short(total)}</td></tr>`).join("");
-  return `<table class="standings"><thead><tr><td></td><td></td><th scope="col">현금</th><th scope="col">땅과 건물</th><th scope="col">합계</th></tr></thead><tbody>${rows}</tbody></table>
+  return `<table class="standings"><thead><tr><td></td><td></td><th scope="col">현금</th><th scope="col">땅과 건물</th><th scope="col">합계</th></tr></thead><tbody>${rows}</tbody></table>${tieNote(table)}
     <p>땅값과 지은 건물의 건설비를 현금에 더했어요.</p>`;
 }
 
@@ -1662,7 +1687,9 @@ function renderBoard(due = pendingToll()) {
   const key = diceMotion && diceMotion.position === null ? `dice${session.turn}` : [style, deedView, session?.phase, session?.turn, session?.card, drawnCard?.waiting].join();
   const usesBank = actionFeedback?.flows.some(flow => flow.from.account === null || flow.to.account === null);
   const warning = message ? `<p class="warning" role="status">${escapeText(message)}</p>` : "";
-  const notes = style === "moving" || deedView !== null ? "" : `${receipt()}${warning}`;
+  const lastRound = session?.lastRound && ["roll", "done"].includes(session.phase)
+    ? `<p class="warning" role="status">시간이 끝났어요 · ${isFinalTurn() ? "마지막 차례예요" : "이번 바퀴까지만 해요"}</p>` : "";
+  const notes = style === "moving" || deedView !== null ? "" : `${receipt()}${lastRound}${warning}`;
   board.innerHTML = `<div class="center"><section id="turn-controls" class="window window--${style.split(" ").join(" window--")} ${flipping ? "window--flip" : key === shownWindow || diceMotion?.rolling ? "" : "window--arrive"}" aria-live="polite">${notes}${body}</section>
     ${usesBank ? '<span class="bank" data-effect-bank aria-hidden="true">Ⓜ 은행</span>' : ""}</div>${squares}
     ${[...occupantsByTile].map(([id, occupants]) => boardPawns(id, occupants)).join("")}`;
@@ -1888,6 +1915,7 @@ function switchGroup(event) {
 }
 
 function render() {
+  startLastRound();
   const focusKey = controlKey(document.activeElement);
   const previousWindow = shownWindow;
   if (!actionFeedback) actionEffects?.replaceChildren();
@@ -1906,10 +1934,6 @@ function render() {
 }
 
 function mutate(callback, action, id) {
-  if (finishElapsedGame()) {
-    render();
-    return;
-  }
   const before = session ? structuredClone(session) : null;
   const lastFeedback = actionFeedback;
   message = "";
@@ -2196,10 +2220,6 @@ function viewDeed(id) {
 document.addEventListener("click", event => {
   const control = event.target.closest("button[data-action]");
   if (!control || control.disabled || diceMotion || coinMotion) return;
-  if (finishElapsedGame()) {
-    render();
-    return;
-  }
   const { action, value } = control.dataset;
   const id = Number(value);
   if (event.detail && !control.closest("#turn-controls, dialog")) control.blur();
@@ -2254,7 +2274,7 @@ document.addEventListener("click", event => {
   if (action === "useFortune" && dialog.open) dialog.close();
   if (action === "end") {
     showDialog(`<div class="dialog-head"><h2>게임 끝내기</h2>${button("닫기", "close")}</div>
-      <p>승리 조건을 달성했는지 확인하거나, 현금에 땅값과 건물값을 더한 재산이 가장 많은 쪽을 승리로 기록하고 끝냅니다.</p>
+      <p>승리 조건을 달성했는지 확인하거나, 현금에 땅값과 건물값을 더한 재산이 가장 많은 쪽을 승리로 기록하고 끝냅니다. 재산이 같으면 땅과 건물 값, 도시 수 순서로 비교합니다.</p>
       <div class="action-grid">${button("승리 조건 확인", "victory")}${button("지금 재산으로 끝내기", "finishTimed", "", "danger")}</div>`);
     return;
   }
@@ -2335,11 +2355,6 @@ document.addEventListener("keydown", event => {
   // 누르고 있어도 다음 창까지 이어서 실행되지 않게 한다.
   if (event.repeat || diceMotion || coinMotion) {
     if (!typing) event.preventDefault();
-    return;
-  }
-  if (finishElapsedGame()) {
-    event.preventDefault();
-    render();
     return;
   }
   if (native) return;
