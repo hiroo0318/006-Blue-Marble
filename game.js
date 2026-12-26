@@ -514,8 +514,32 @@ function startLastRound() {
   return true;
 }
 
+// 메뉴에서 끝낼 때도 제한 시간과 같이 이번 바퀴를 마저 한다. 결과를 보기 전에는 취소할 수 있다.
+const canCallEnd = () => ["roll", "done"].includes(session?.phase) && (!session.lastRound || Boolean(session.endCalled));
+
+function callEnd(ending) {
+  dialog.close();
+  if (!canCallEnd()) throw new Error("지금은 끝내기를 바꿀 수 없습니다.");
+  session.lastRound = ending;
+  session.endCalled = ending;
+}
+
+const turnsLeft = () => session.order.slice(session.cursor + 1).map(index => session.players[index]).filter(player => seat(player.account).alive);
+
+function openEnding() {
+  const left = turnsLeft();
+  const rest = left.length ? `지금 차례인 <b>${escapeText(current().name)}</b> 다음에 <b>${left.map(player => escapeText(player.name)).join(" → ")}</b>까지 하고 끝납니다.`
+    : `<b>${escapeText(current().name)}</b>의 차례가 이번 바퀴의 마지막입니다. 이 차례를 마치면 끝납니다.`;
+  const head = title => `<div class="dialog-head"><h2>${title}</h2>${button("닫기", "close")}</div>`;
+  showDialog(session.endCalled ? `${head("끝내기 취소")}<p>${rest} 취소하면 게임을 계속합니다.</p>
+      <div class="action-grid">${button("끝내기 취소하고 계속하기", "cancelEnd")}</div>`
+    : `${head("게임 끝내기")}<p>모두 같은 횟수만큼 하도록 이번 바퀴의 마지막 사람까지 차례를 마친 뒤 끝냅니다. ${rest}</p>
+      <p>현금에 땅값과 건물값을 더한 재산이 가장 많은 쪽이 이깁니다. 재산이 같으면 땅과 건물 값, 도시 수 순서로 비교합니다.</p>
+      <div class="action-grid">${button("승리 조건 확인", "victory")}${button("이번 바퀴까지 하고 끝내기", "callEnd", "", "danger")}</div>`);
+}
+
 function isFinalTurn() {
-  return Boolean(session.lastRound) && session.order.slice(session.cursor + 1).every(index => !seat(session.players[index].account).alive);
+  return Boolean(session.lastRound) && !turnsLeft().length;
 }
 
 function refreshClock() {
@@ -668,7 +692,7 @@ function next() {
   }
   startLastRound();
   if (isFinalTurn()) {
-    session.timeExpired = true;
+    session.timeExpired = !session.endCalled;
     announceVictory(true);
     return;
   }
@@ -2155,7 +2179,7 @@ function renderBoard(due = pendingToll()) {
   const usesBank = actionFeedback?.flows.some(flow => flow.from.account === null || flow.to.account === null);
   const warning = message ? `<p class="warning" role="status">${escapeText(message)}</p>` : "";
   const lastRound = session?.lastRound && ["roll", "done"].includes(session.phase)
-    ? `<p class="warning" role="status">시간이 끝났어요 · ${isFinalTurn() ? "마지막 차례예요" : "이번 바퀴까지만 해요"}</p>` : "";
+    ? `<p class="warning" role="status">${session.endCalled ? "게임을 끝내기로 했어요" : "시간이 끝났어요"} · ${isFinalTurn() ? "마지막 차례예요" : "이번 바퀴까지만 해요"}</p>` : "";
   const stake = stakeLine();
   const notes = style === "moving" || deedView !== null ? "" : `${stake || receipt()}${newsLines()}${lastRound}${warning}`;
   board.innerHTML = `<div class="center"><section id="turn-controls" class="window window--${style.split(" ").join(" window--")} ${flipping ? "window--flip" : key === shownWindow || diceMotion?.rolling ? "" : "window--arrive"} ${turnOwner !== null && style !== "moving" ? "window--turn" : ""}"
@@ -2403,7 +2427,11 @@ function render() {
   document.querySelector("#game-mode-label").textContent = session ? `${session.team ? "2:2 팀전" : `${session.players.length}인 개인전`} · ${session.turn}번째 차례` : "가족 보드게임";
   for (const id of ["history", "undo", "end", "reset"]) document.querySelector(`#${id}-button`).hidden = !session;
   document.querySelector("#undo-button").disabled = !previous;
-  document.querySelector("#end-button").disabled = session?.phase !== "done";
+  // 끝내기로 한 동안에는 같은 버튼으로 취소 창을 연다.
+  const endButton = document.querySelector("#end-button");
+  const ending = Boolean(session?.endCalled) && session.phase !== "won";
+  endButton.disabled = !canCallEnd();
+  endButton.textContent = ending ? "끝내기 취소" : "끝내기";
   refreshClock();
   if (session?.phase === "won" && heardPhase !== "won") playSound("win", actionFeedback?.flows.length ? 1100 : 0);
   heardPhase = session?.phase;
@@ -2716,7 +2744,8 @@ const actions = {
   },
   next,
   victory: () => { dialog.close(); announceVictory(); },
-  finishTimed: () => { dialog.close(); announceVictory(true); },
+  callEnd: () => callEnd(true),
+  cancelEnd: () => callEnd(false),
 };
 
 function viewDeed(id) {
@@ -2789,9 +2818,7 @@ document.addEventListener("click", event => {
   }
   if (action === "useFortune" && dialog.open) dialog.close();
   if (action === "end") {
-    showDialog(`<div class="dialog-head"><h2>게임 끝내기</h2>${button("닫기", "close")}</div>
-      <p>승리 조건을 달성했는지 확인하거나, 현금에 땅값과 건물값을 더한 재산이 가장 많은 쪽을 승리로 기록하고 끝냅니다. 재산이 같으면 땅과 건물 값, 도시 수 순서로 비교합니다.</p>
-      <div class="action-grid">${button("승리 조건 확인", "victory")}${button("지금 재산으로 끝내기", "finishTimed", "", "danger")}</div>`);
+    openEnding();
     return;
   }
   if (action === "undo" && previous) {
