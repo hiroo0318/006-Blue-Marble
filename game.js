@@ -15,8 +15,13 @@ const PORTRAITS = [
   "./assets/traveler-3-blue.webp",
   "./assets/traveler-4-violet.webp",
 ];
+// styles.css의 --roll-time과 같은 값이다.
+const ROLL_TIME = 1000;
 const DICE_REST = 700;
 const STEP_TIME = 450;
+const HOP_TIME = 420;
+// styles.css의 --flip-time과 같은 값이다.
+const FLIP_TIME = 1000;
 const DICE_PIPS = [[], [5], [1, 9], [1, 5, 9], [1, 3, 7, 9], [1, 3, 5, 7, 9], [1, 3, 4, 6, 7, 9]];
 const GROUPS = [
   { name: "연두", tile: "#8dbb2c", ink: "#1b2c00" },
@@ -139,9 +144,11 @@ let previous = null;
 let diceMotion = null;
 let actionFeedback = null;
 let coinMotion = false;
+// 방금 뽑은 카드. waiting이면 앞면을 읽고 직접 넘길 때까지 다음 창을 열지 않는다.
+let drawnCard = null;
+let flipUntil = 0;
 let message = "";
 let clockWakeup = null;
-let spaceMarkedButton = null;
 let buildDraft = [];
 let deedView = null;
 let shownWindow = "";
@@ -164,7 +171,8 @@ function button(label, action, value = "", style = "", disabled = false) {
   return `<button type="button" class="button ${style}" data-action="${action}" data-value="${value}" ${disabled ? "disabled" : ""}>${escapeText(label)}</button>`;
 }
 
-function spaceActionButton() {
+// 창이 열릴 때 파란 테두리를 둘 기본 버튼.
+function defaultButton() {
   if (diceMotion || coinMotion) return null;
   if (deedView !== null && !dialog.open) return board.querySelector('button[data-action="closeDeed"]');
   if (!session) return null;
@@ -173,6 +181,7 @@ function spaceActionButton() {
     return actions.length === 1 ? actions[0] : null;
   }
   if (session.phase === "won") return null;
+  if (drawnCard?.waiting) return board.querySelector('button[data-action="readCard"]');
   if (atCoinGame()) {
     return board.querySelector('button[data-action="bonusClaim"]:enabled')
       ?? (session.coinResult?.matched === false ? board.querySelector('.coin-actions button[data-action="skip"]:enabled') : null);
@@ -189,12 +198,6 @@ function spaceActionButton() {
   if (primary.length) return primary.length === 1 && !primary[0].disabled ? primary[0] : null;
   const choices = controls.querySelectorAll('button[data-action]:enabled:not(.danger):not([data-action="deed"]):not([data-action="sell"])');
   return choices.length === 1 ? choices[0] : null;
-}
-
-function markSpaceAction() {
-  spaceMarkedButton?.removeAttribute("aria-keyshortcuts");
-  spaceMarkedButton = spaceActionButton();
-  spaceMarkedButton?.setAttribute("aria-keyshortcuts", "Space");
 }
 
 function movedTile(id) {
@@ -641,7 +644,7 @@ function buildableCities() {
 }
 
 function citySlots() {
-  if (!session || diceMotion || coinMotion) return [];
+  if (!session || diceMotion || coinMotion || drawnCard?.waiting) return [];
   const kind = tiles[current().pos].kind;
   const target = (label, choices) => [{ key: "target", label, choices }];
   if (session.phase === "travel") return target("여행 목적지", tiles.filter(tile => tile.id !== current().pos));
@@ -718,14 +721,19 @@ function draw(slot) {
     session.discard = [];
   }
   const index = slot === -1 ? 0 : slot;
+  const offset = slot === -1 ? 0 : slot - (Math.min(3, session.deck.length) - 1) / 2;
   session.card = session.deck.splice(index, 1)[0];
   if (!session.card) {
     finishArrival();
     message = "뽑을 수 있는 카드가 없습니다.";
     return;
   }
+  const id = session.card;
   session.phase = "card";
   prepareFortune();
+  const turning = !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  drawnCard = { id, offset, turning, waiting: session.phase !== "card" };
+  flipUntil = turning ? performance.now() + FLIP_TIME : 0;
 }
 
 function prepareFortune() {
@@ -859,7 +867,7 @@ function host(tile) {
 function showDialog(content) {
   detail.innerHTML = content;
   if (!dialog.open) dialog.showModal();
-  markSpaceAction();
+  focusControl(defaultButton() ?? dialog.querySelector("button"));
 }
 
 function miniature(kind) {
@@ -902,6 +910,21 @@ const ACTION_VISUALS = {
   reserve: { kind: "toll", label: "세계여행 이용료 납부", sign: "−" },
   bail: { kind: "toll", label: "보석금 납부", sign: "−" },
 };
+
+// 이번 행동으로 칸에 새로 놓인 것만 고른다. 주인만 바뀌거나 건물이 줄어든 칸은 빼 둔다.
+function newPieces(before) {
+  const placed = {};
+  for (const tile of purchasable) {
+    const old = before.estates[tile.id];
+    const property = estate(tile.id);
+    if (property.owner === null) continue;
+    const { pieces } = development(tile, property);
+    const added = old.owner === null ? pieces
+      : tile.kind === "city" ? pieces.filter(kind => property.buildings.some(item => MINIATURES[item] === kind && !old.buildings.includes(item))) : [];
+    if (added.length) placed[tile.id] = added;
+  }
+  return placed;
+}
 
 function gameActionFeedback(action, id, before) {
   if (!before || !session) return null;
@@ -967,7 +990,7 @@ function gameActionFeedback(action, id, before) {
     ownershipPaths.push(`${city.name} 증서 · ${oldOwner === null ? "도시" : seat(oldOwner).name} → ${newOwner === null ? "은행" : seat(newOwner).name}`);
   }
   const deltas = session.accounts.map((account, index) => account.cash - before.accounts[index].cash);
-  return { ...visual, tile: tile.id, amount: transaction?.amount ?? null, path: path ?? tile.name, deltas, flows, ownershipPaths };
+  return { ...visual, tile: tile.id, amount: transaction?.amount ?? null, path: path ?? tile.name, deltas, flows, ownershipPaths, placed: newPieces(before) };
 }
 
 const EFFECT_SYMBOLS = { cash: "Ⓜ", deed: "▤", strike: "↯", guard: "⬟" };
@@ -1063,12 +1086,13 @@ function withParticle(word, closed, open) {
   return word + (final && !(closed === "으로" && final === 8) ? closed : open);
 }
 
-function pieceRow(kinds) {
-  return `<span class="pieces">${kinds.map(miniature).join("")}</span>`;
+function pieceRow(kinds, placed = []) {
+  return `<span class="pieces">${kinds.map(kind => placed.includes(kind)
+    ? `<span class="drop ${kind === "landmark" ? "drop--landmark" : ""}" style="--order:${placed.indexOf(kind)}">${miniature(kind)}</span>` : miniature(kind)).join("")}</span>`;
 }
 
 function pawnIcon(index, name, state = "") {
-  return `<span class="face ${state}" style="--c:${tokenColor(index)}" ${name ? `title="${escapeText(name)}"` : ""} aria-hidden="true">
+  return `<span class="face ${state}" style="--c:${tokenColor(index)}" data-pawn="${index}" ${name ? `title="${escapeText(name)}"` : ""} aria-hidden="true">
     <img src="${PORTRAITS[index]}" alt="" width="256" height="256" draggable="false"><b>${index + 1}</b></span>`;
 }
 
@@ -1187,7 +1211,8 @@ function heldOffer() {
   const { held } = seat(account);
   const effect = action === "boost" ? `월급 ${short(SALARY * 2)} 받기` : action === "escape" ? "무인도에서 바로 나오기"
     : held === "free" ? "통행료 없이 지나가기" : `절반인 ${short(Math.floor(session.debt.amount / 2))}만 내기`;
-  return `<button type="button" class="card-offer" data-action="useFortune" data-value="${account}"><i aria-hidden="true">◆</i><span><small>${session.team ? "우리 팀" : "내"} 보관 카드 · ${cards[held][0]}</small>${effect}</span></button>`;
+  const choose = ["pay", "salary"].includes(session.phase) ? '<p class="choose">화살표나 마우스로 하나를 골라 주세요</p>' : "";
+  return `${choose}<button type="button" class="card-offer" data-action="useFortune" data-value="${account}"><i aria-hidden="true">◆</i><span><small>${session.team ? "우리 팀" : "내"} 보관 카드 · ${cards[held][0]}</small>${effect}</span></button>`;
 }
 
 function tollWindow(due) {
@@ -1270,9 +1295,17 @@ function pickWindow(title, hint, confirm, extra = "") {
     <div class="confirm"><p>${hint}</p>${confirm}</div>` };
 }
 
+// 마주 보는 면의 합이 7인 정육면체에서 해당 눈을 정면으로 돌리는 각도 [가로축, 세로축].
+const DIE_TURNS = { 1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180] };
+
 function diceFaces(faces) {
-  return (faces ?? [null, null]).map((face, index) => `<span class="die die--${index + 1}">${face
-    ? DICE_PIPS[face].map(pip => `<i style="grid-area:${Math.ceil(pip / 3)}/${(pip - 1) % 3 + 1}"></i>`).join("") : "<b>?</b>"}</span>`).join("");
+  const pips = side => DICE_PIPS[side].map(pip => `<i style="grid-area:${Math.ceil(pip / 3)}/${(pip - 1) % 3 + 1}"></i>`).join("");
+  return (faces ?? [null, null]).map((face, index) => {
+    const [x, y] = DIE_TURNS[face ?? 1];
+    const sides = [1, 2, 3, 4, 5, 6].map(side =>
+      `<span class="side side--${side}${side === (face ?? 1) ? " side--front" : ""}">${face ? pips(side) : "<b>?</b>"}</span>`).join("");
+    return `<span class="die die--${index + 1}"><span class="cube" style="--x:${x}deg;--y:${y}deg">${sides}</span></span>`;
+  }).join("");
 }
 
 function motionWindow() {
@@ -1281,7 +1314,7 @@ function motionWindow() {
   }
   const name = escapeText(current().name);
   if (diceMotion.rolling) {
-    return { style: "plain", body: `${windowHead(`${name} 차례예요`)}<div class="dice dice--rolling" aria-hidden="true">${diceFaces([3, 5])}</div><p role="status">주사위가 굴러가고 있어요</p>` };
+    return { style: "plain", body: `${windowHead(`${name} 차례예요`)}<div class="dice dice--rolling" aria-hidden="true">${diceFaces(diceMotion.eyes)}</div><p class="dice-total" role="status">주사위가 굴러가고 있어요</p>` };
   }
   const [first, second] = session.lastRoll;
   return { style: "plain", body: `${windowHead(`${name} 차례예요`)}<div class="dice" aria-hidden="true">${diceFaces(session.lastRoll)}</div>
@@ -1347,7 +1380,7 @@ function landWindow(tile) {
       `<button type="button" class="card-back" data-action="draw" data-value="${index}" aria-label="카드 ${index + 1}">◆<small>${index + 1}</small></button>`).join("") : "";
     const reuse = !backs && session.discard.length ? button("카드 다시 섞어 뽑기", "draw", -1, "primary") : "";
     return { style: "plain", body: `${windowHead("포춘카드를 한 장 고르세요")}<div class="card-backs">${backs}${reuse}</div>
-      ${backs || reuse ? `<p>← → 로 고르고 스페이스바로 뽑아요 · 남은 카드 ${session.deck.length}장</p>` : button("처리 완료", "skip", "", "primary")}` };
+      ${backs || reuse ? `<p>남은 카드 ${session.deck.length}장</p>` : button("처리 완료", "skip", "", "primary")}` };
   }
   if (tile.kind === "host" && hostableCities().length) {
     const picked = pickedCity();
@@ -1401,6 +1434,15 @@ function fortuneFace(cardId) {
   return `<div class="fortune fortune--${style}"><small>${type} 카드</small><strong>${title}</strong><p>${instructions}</p></div>`;
 }
 
+function drawnFace() {
+  const { id, offset, turning } = drawnCard;
+  return turning ? `<div class="flip" style="--offset:${offset}"><div class="flip-card">${fortuneFace(id)}<span class="flip-back" aria-hidden="true">◆</span></div></div>` : fortuneFace(id);
+}
+
+function drawnWindow() {
+  return { style: "plain", body: `${windowHead("포춘카드")}${drawnFace()}${button(session.phase === "cardTarget" ? "도시 고르기" : "확인", "readCard", "", "primary")}` };
+}
+
 function openFortune(account) {
   const cardId = seat(account)?.held;
   if (!cardId) return;
@@ -1416,7 +1458,7 @@ function cardWindow() {
     const destination = fortuneDestination(id);
     const label = destination ? `${withParticle(tiles[destination[0]].name, "으로", "로")} 이동`
       : type === "보관" ? (held ? `${cards[held][0]} 대신 보관` : "이 카드 보관") : "장려금 받기";
-    return { style: "plain", body: `${windowHead("포춘카드")}${fortuneFace(id)}${button(label, "resolve", "", "primary")}
+    return { style: "plain", body: `${windowHead("포춘카드")}${drawnCard ? drawnFace() : fortuneFace(id)}${button(label, "resolve", "", "primary")}
       ${type === "보관" ? button(held ? `${cards[held][0]} 그대로 두기` : "카드 반납", "discard") : ""}` };
   }
   if (session.phase === "defend") {
@@ -1451,6 +1493,7 @@ function turnWindow(due) {
   if (deedView !== null) return deedWindow(tiles[deedView]);
   if (!session) return { style: "setup-window", body: renderSetup() };
   if (diceMotion) return motionWindow();
+  if (drawnCard?.waiting && session.phase !== "won") return drawnWindow();
   const { phase } = session;
   const tile = tiles[current().pos];
   if (phase === "roll") return rollWindow();
@@ -1505,6 +1548,47 @@ function boardOccupants() {
   return byTile;
 }
 
+const movingPawn = () => board.querySelector(`.pawns [data-pawn="${diceMotion.player}"]`);
+
+// 말이 이전 칸에서 새 칸으로 뛴다. 말은 포물선으로, 그림자는 바닥을 따라 곧게 움직인다.
+function hopPawn(start) {
+  const pawn = movingPawn();
+  if (!pawn || !start) return;
+  const end = pawn.getBoundingClientRect();
+  const x = start.left + start.width / 2 - end.left - end.width / 2;
+  const y = start.top + start.height / 2 - end.top - end.height / 2;
+  const height = Math.max(end.height * .75, Math.min(end.height * 2.2, Math.hypot(x, y) * .3));
+  const shadow = document.createElement("span");
+  shadow.className = "pawn-shadow";
+  pawn.parentElement.append(shadow);
+
+  const landing = .8;
+  const flight = Array.from({ length: 17 }, (_, index) => {
+    const time = index / 16;
+    return { offset: time * landing, left: x * (1 - time), top: y * (1 - time), lift: 4 * time * (1 - time) };
+  });
+  // transform 대신 자리와 크기를 바꾼다. 별도 층으로 나뉘면 짧게 나타나는 그림자가 그려지지 않을 때가 있다.
+  const ground = ({ left, top, lift }) => {
+    const size = pawn.offsetWidth * (1 - .25 * lift);
+    return {
+      left: `${pawn.offsetLeft + left + (pawn.offsetWidth - size) / 2}px`,
+      top: `${pawn.offsetTop + top + pawn.offsetHeight * .86 - size * .2}px`,
+      width: `${size}px`,
+      height: `${size * .4}px`,
+    };
+  };
+  const options = { duration: HOP_TIME, fill: "both" };
+  pawn.animate([
+    ...flight.map(({ offset, left, top, lift }) => ({ offset, translate: `${left}px ${top - height * lift}px`, scale: 1 + .16 * lift })),
+    { offset: .88, translate: "0 5%", scale: "1.09 .88" },
+    { offset: 1, translate: "0 0", scale: 1 },
+  ], options);
+  shadow.animate([
+    ...flight.map(step => ({ offset: step.offset, ...ground(step) })),
+    { offset: 1, ...ground({ left: 0, top: 0, lift: 0 }) },
+  ], options);
+}
+
 function boardPawns(id, occupants) {
   const [row, col] = position(id);
   const side = (row === 1 ? "n" : row === 9 ? "s" : "") + (col === 1 ? "w" : col === 9 ? "e" : "");
@@ -1513,7 +1597,7 @@ function boardPawns(id, occupants) {
     pawnIcon(index, name, `${index === active ? "face--turn" : ""} ${moving ? "face--hop" : ""}`)).join("")}</span>`;
 }
 
-function tileBody(tile, property) {
+function tileBody(tile, property, placed) {
   const events = cityEvents(tile.id);
   const badge = ({ color, label }, tight) => `<span class="badge badge--${color}">${tight ? label.replace(" ", "") : label}</span>`;
   const boosts = events.filter(event => ["festival", "host"].includes(event.color));
@@ -1521,7 +1605,7 @@ function tileBody(tile, property) {
   const boostRow = boosts.length ? `<span class="badges">${boosts.map(event => badge(event, boosts.length > 1)).join("")}</span>` : "";
   if (!property || property.owner === null) return boostRow || `<span class="empty">${session ? "빈 땅" : ""}</span>`;
   const { label, pieces } = development(tile, property);
-  const built = pieces.length === 1 && pieces[0] !== "landmark" ? `<span class="one">${pieceRow(pieces)}${label}</span>` : pieceRow(pieces);
+  const built = pieces.length === 1 && pieces[0] !== "landmark" ? `<span class="one">${pieceRow(pieces, placed)}${label}</span>` : pieceRow(pieces, placed);
   return `<span class="line ${effect ? "line--effect" : ""}">${built}${effect ? badge(effect, true) : ""}</span>${boostRow}`;
 }
 
@@ -1531,6 +1615,9 @@ function renderBoard(due = pendingToll()) {
   const candidates = new Set(active?.choices.map(tile => tile.id));
   const occupantsByTile = boardOccupants();
   const onBoard = !diceMotion || diceMotion.position === null;
+  // 건물이 떨어지는 효과는 한 번만 보여 준다. 증서를 열고 닫아 다시 그릴 때는 반복하지 않는다.
+  const placed = actionFeedback?.placed ?? {};
+  if (actionFeedback) actionFeedback.placed = {};
   const squares = tiles.map(tile => {
     const [row, col] = position(tile.id);
     const property = session && isProperty(tile) ? estate(tile.id) : null;
@@ -1547,7 +1634,7 @@ function renderBoard(due = pendingToll()) {
     const classes = ["tile", special ? "tile--special" : "", tile.id % 8 ? "" : `tile--corner tile--${tile.kind}`, owner === null ? "" : "tile--owned",
       here ? "tile--here" : "", onTrail ? "tile--trail" : "", session?.phase === "move" && session.target === tile.id ? "tile--target" : "",
       candidate ? "tile--candidate" : active ? "tile--dim" : "", picked || attacked ? "tile--picked" : "",
-      actionFeedback?.tile === tile.id ? "tile--feedback" : ""].filter(Boolean).join(" ");
+      actionFeedback?.tile === tile.id ? "tile--feedback" : "", placed[tile.id] ? "tile--building" : ""].filter(Boolean).join(" ");
     const structures = owner === null ? "" : development(tile, property).label;
     const label = [`${tile.id}번 ${tile.name}`, tile.kind === "city" ? `${GROUPS[tile.group].name} 그룹` : "", owner === null ? "" : `${seat(owner).name} 소유`, structures,
       ...events.map(event => event.detail), occupants.length ? "말 " + occupants.map(({ index, name }) => `${index + 1}번 ${name}`).join(", ") : "",
@@ -1555,15 +1642,18 @@ function renderBoard(due = pendingToll()) {
     return `<button type="button" class="${classes}" data-action="tile" data-value="${tile.id}" style="grid-area:${row}/${col};${paint(tile, owner)}"
       ${here ? 'aria-current="location"' : ""} ${candidate ? `aria-pressed="${picked}"` : ""} aria-label="${escapeText(label)}">
       ${special ? `<i aria-hidden="true">${special[0]}</i>${tile.name}<small>${special[1]}</small>`
-        : `<span class="tile-name">${owner === null ? "" : ownerChip(owner)}${tile.name}</span><span class="tile-body">${tileBody(tile, property)}</span>`}
+        : `<span class="tile-name">${owner === null ? "" : ownerChip(owner)}${tile.name}</span><span class="tile-body">${tileBody(tile, property, placed[tile.id])}</span>`}
       ${attacked ? '<span class="tile-attack">공격 대상</span>' : ""}</button>`;
   }).join("");
   const { style, body } = turnWindow(due);
-  const key = [style, deedView, session?.phase, session?.turn, session?.card, diceMotion?.rolling].join();
+  const flipping = deedView === null && drawnCard?.turning;
+  if (flipping) drawnCard.turning = false;
+  // 주사위가 멈춘 자리에서 결과가 바로 보이도록 굴리는 동안과 멈춘 뒤를 같은 창으로 본다.
+  const key = diceMotion && diceMotion.position === null ? `dice${session.turn}` : [style, deedView, session?.phase, session?.turn, session?.card, drawnCard?.waiting].join();
   const usesBank = actionFeedback?.flows.some(flow => flow.from.account === null || flow.to.account === null);
   const warning = message ? `<p class="warning" role="status">${escapeText(message)}</p>` : "";
   const notes = style === "moving" || deedView !== null ? "" : `${receipt()}${warning}`;
-  board.innerHTML = `<div class="center"><section id="turn-controls" class="window window--${style.split(" ").join(" window--")} ${key === shownWindow ? "" : "window--arrive"}" aria-live="polite">${notes}${body}</section>
+  board.innerHTML = `<div class="center"><section id="turn-controls" class="window window--${style.split(" ").join(" window--")} ${flipping ? "window--flip" : key === shownWindow || diceMotion?.rolling ? "" : "window--arrive"}" aria-live="polite">${notes}${body}</section>
     ${usesBank ? '<span class="bank" data-effect-bank aria-hidden="true">Ⓜ 은행</span>' : ""}</div>${squares}
     ${[...occupantsByTile].map(([id, occupants]) => boardPawns(id, occupants)).join("")}`;
   shownWindow = key;
@@ -1666,7 +1756,8 @@ function askReset() {
   showDialog(`<div class="dialog-head"><h2>새 게임</h2>${button("닫기", "close")}</div><p>진행 중인 게임 기록을 지우고 새로 시작할까요?</p>${button("초기화", "reset", "", "danger")}`);
 }
 
-// 키보드 조작: 화살표로 초점을 옮기고 스페이스바로 확정한다. Tab은 창·게임판·자리·메뉴 사이를 옮긴다.
+// 고른 것은 파란 테두리 하나로만 표시한다. 화살표와 마우스가 테두리를 옮기고 스페이스바는 테두리가 있는 것을 누른다.
+// Tab은 창·게임판·자리·메뉴 사이를 옮긴다.
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const WINDOW_CONTROLS = ["button", "input", "select"].map(tag => `#turn-controls ${tag}:enabled`).join();
 const FOCUS_GROUPS = [WINDOW_CONTROLS, ".board > .tile", ".seat button:enabled", ".menu button:enabled"];
@@ -1680,7 +1771,7 @@ function focusedControl() {
 }
 
 function controlKey(element) {
-  if (!element?.matches(":focus-visible") || !element.closest(".stage")) return null;
+  if (!element?.matches(":focus-visible, #turn-controls *") || !element.closest(".stage")) return null;
   const { action, value } = element.dataset;
   const place = element.closest(".seat, #turn-controls, .board, .menu");
   const selector = action ? `[data-action="${action}"][data-value="${value ?? ""}"]`
@@ -1692,16 +1783,37 @@ function focusControl(element) {
   element?.focus({ focusVisible: true });
 }
 
-// 화면을 다시 그린 뒤에도 고르던 자리를 유지한다. 도시를 고른 직후에는 비워 두어 스페이스바가 확정으로 이어진다.
-function restoreFocus(key) {
-  if (!key || dialog.open || deedView !== null) return;
-  const element = document.querySelector(key);
-  if (element && !element.disabled && element.getAttribute("aria-pressed") !== "true") focusControl(element);
+const SPACE_LABELS = { draw: "뽑기", pickCity: "고르기", pickSlot: "고르기", deed: "보기", sell: "팔기", close: "닫기", closeDeed: "닫기" };
+
+// 스페이스바를 누르면 일어날 일을 테두리 위에 적는다.
+function labelSpace(element) {
+  if (!element?.matches("button, input[type=checkbox], input[type=radio]") || !element.closest("#turn-controls, dialog")) return;
+  const label = element.type === "checkbox" ? (element.matches("[data-building]") ? ["넣기", "빼기"] : ["켜기", "끄기"])[Number(element.checked)]
+    : element.type === "radio" ? "고르기" : SPACE_LABELS[element.dataset.action] ?? "확정";
+  (element.closest("label") ?? element).dataset.space = `Space ${label}`;
 }
 
-function focusStart(controls) {
-  return controls.find(element => element.getAttribute("aria-pressed") === "true")
-    ?? controls.find(element => element === spaceMarkedButton) ?? null;
+function windowStart() {
+  const button = defaultButton();
+  if (button || !session || session.phase === "won") return button;
+  const picks = [...board.querySelectorAll("#turn-controls :is(.card-back, [data-action=pickCity]):enabled")];
+  if (picks.length) return picks[0].matches(".card-back") ? picks[Math.floor((picks.length - 1) / 2)] : picks[0];
+  return atCoinGame() ? board.querySelector("#turn-controls button:enabled") : null;
+}
+
+function focusWindow() {
+  if (!session || dialog.open || diceMotion || coinMotion) return;
+  const start = windowStart();
+  if (start) focusControl(start);
+  else focusedControl()?.blur();
+}
+
+// 같은 창을 다시 그리면 고르던 자리를 유지한다. 도시를 고른 직후에는 확정 버튼으로 옮긴다.
+function restoreFocus(key) {
+  if (dialog.open) return;
+  const element = key && deedView === null ? document.querySelector(key) : null;
+  if (element && !element.disabled && element.getAttribute("aria-pressed") !== "true") focusControl(element);
+  else focusWindow();
 }
 
 function nearestControl(from, controls, [dx, dy]) {
@@ -1732,7 +1844,7 @@ function moveFocus(event) {
   const controls = dialog.open ? visibleControls("button:enabled", dialog)
     : visibleControls(FOCUS_GROUPS.find(selector => current?.matches(selector)) ?? WINDOW_CONTROLS);
   if (!controls.length) return;
-  const from = controls.includes(current) ? current : focusStart(controls);
+  const from = controls.includes(current) ? current : null;
   const target = from ? nearestControl(from, controls, ARROWS[event.key])
     : controls.find(element => element.matches(".card-offer")) ?? controls[0];
   if (!target && dialog.open) return;
@@ -1750,13 +1862,14 @@ function switchGroup(event) {
     const controls = visibleControls(FOCUS_GROUPS[next]);
     if (!controls.length) continue;
     event.preventDefault();
-    focusControl(controls.find(element => element.matches('[aria-current], .seat--active *')) ?? focusStart(controls) ?? controls[0]);
+    focusControl(controls.find(element => element.matches('[aria-current], .seat--active *')) ?? controls.find(element => element === windowStart()) ?? controls[0]);
     return;
   }
 }
 
 function render() {
   const focusKey = controlKey(document.activeElement);
+  const previousWindow = shownWindow;
   if (!actionFeedback) actionEffects?.replaceChildren();
   const due = pendingToll();
   renderSeats(due);
@@ -1765,9 +1878,8 @@ function render() {
   for (const id of ["history", "undo", "end", "reset"]) document.querySelector(`#${id}-button`).hidden = !session;
   document.querySelector("#undo-button").disabled = !previous;
   document.querySelector("#end-button").disabled = session?.phase !== "done";
-  markSpaceAction();
   refreshClock();
-  restoreFocus(focusKey);
+  restoreFocus(previousWindow === shownWindow ? focusKey : null);
 }
 
 function mutate(callback, action, id) {
@@ -1779,6 +1891,7 @@ function mutate(callback, action, id) {
   const lastFeedback = actionFeedback;
   message = "";
   deedView = null;
+  drawnCard = null;
   try {
     const changed = callback();
     if (changed !== false) {
@@ -1813,14 +1926,14 @@ async function throwDice(eyes = randomDice()) {
   if (!canThrowDice()) return;
   const before = structuredClone(session);
   const reducedMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
-  diceMotion = { rolling: true, player: playerIndex(), position: null, step: 0 };
+  diceMotion = { rolling: true, eyes, player: playerIndex(), position: null, step: 0 };
   message = "";
   actionFeedback = null;
   buildDraft = [];
   deedView = null;
   try {
     render();
-    await waitForAnimation(reducedMotion ? 60 : 620);
+    await waitForAnimation(reducedMotion ? 60 : ROLL_TIME);
     roll(eyes);
     diceMotion.rolling = false;
     render();
@@ -1836,7 +1949,9 @@ async function throwDice(eyes = randomDice()) {
         for (const [index, tile] of path.entries()) {
           diceMotion.position = tile;
           diceMotion.step = index + 1;
+          const start = movingPawn()?.getBoundingClientRect();
           renderBoard();
+          hopPawn(start);
           await waitForAnimation(STEP_TIME);
         }
       }
@@ -1920,8 +2035,16 @@ document.addEventListener("click", event => {
   }
   const { action, value } = control.dataset;
   const id = Number(value);
-  if (event.detail) control.blur();
+  if (event.detail && !control.closest("#turn-controls, dialog")) control.blur();
 
+  // 카드가 뒤집히는 동안 눌러 내용을 읽기 전에 넘어가지 않게 한다.
+  if (performance.now() < flipUntil && control.closest("#turn-controls")) return;
+  if (action === "readCard") {
+    drawnCard = null;
+    message = "";
+    render();
+    return;
+  }
   if (action === "throwDice") {
     void throwDice();
     return;
@@ -1971,6 +2094,7 @@ document.addEventListener("click", event => {
   if (action === "undo" && previous) {
     session = previous;
     previous = null;
+    drawnCard = null;
     actionFeedback = null;
     buildDraft = [];
     deedView = null;
@@ -1996,7 +2120,24 @@ document.addEventListener("click", event => {
 dialog.addEventListener("close", () => {
   // 메뉴 버튼으로 초점이 돌아가면 스페이스바가 같은 창을 다시 연다.
   document.activeElement?.blur();
-  markSpaceAction();
+  focusWindow();
+});
+
+document.addEventListener("focusin", event => labelSpace(event.target));
+
+// 다 뒤집힌 카드는 입체 층에서 꺼내 글자를 또렷하게 한다.
+document.addEventListener("animationend", event => {
+  if (event.animationName === "card-flip") event.target.parentElement.replaceWith(event.target.querySelector(".fortune"));
+});
+
+// 마우스를 움직이면 창 안의 테두리가 따라온다. 화면이 바뀌어 버튼이 마우스 밑에 온 것만으로는 옮기지 않는다.
+document.addEventListener("pointermove", event => {
+  if (event.pointerType !== "mouse" || (!event.movementX && !event.movementY) || diceMotion || coinMotion) return;
+  const target = event.target.closest("#turn-controls :is(button, label), dialog button");
+  const control = target?.matches("label") ? target.querySelector("input[type=checkbox], input[type=radio]") : target;
+  const current = focusedControl();
+  if (!control || control.disabled || control === current || current?.matches("select, input:not([type])")) return;
+  focusControl(control);
 });
 
 document.addEventListener("keydown", event => {
@@ -2006,6 +2147,7 @@ document.addEventListener("keydown", event => {
   }
   if (event.key === "Escape" && !dialog.open) {
     focusedControl()?.blur();
+    focusWindow();
     return;
   }
   const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.isComposing;
@@ -2017,7 +2159,12 @@ document.addEventListener("keydown", event => {
     switchGroup(event);
     return;
   }
-  if ((event.code !== "Space" && event.key !== " " && event.key !== "Enter") || event.repeat || event.isComposing) return;
+  if ((event.code !== "Space" && event.key !== " " && event.key !== "Enter") || event.isComposing) return;
+  if (event.repeat) {
+    // 누르고 있어도 다음 창까지 이어서 실행되지 않게 한다.
+    if (!event.target.matches("input:not([type])")) event.preventDefault();
+    return;
+  }
   if (diceMotion || coinMotion) return;
   if (finishElapsedGame()) {
     event.preventDefault();
@@ -2025,11 +2172,9 @@ document.addEventListener("keydown", event => {
     return;
   }
   if (event.target.closest("input, select, textarea, [contenteditable], a, summary, button")) return;
-  const action = spaceActionButton();
-  if (action) {
-    event.preventDefault();
-    action.click();
-  }
+  // 테두리가 없으면 아무것도 실행하지 않고 테두리부터 보여 준다.
+  event.preventDefault();
+  focusWindow();
 });
 
 function readSetup(form) {
@@ -2049,13 +2194,13 @@ document.addEventListener("change", event => {
   const field = event.target;
   if (field.matches("input[data-building]")) {
     const item = Number(field.value);
-    const byKeyboard = field.matches(":focus-visible");
     buildDraft = field.checked ? [...buildDraft, item] : buildDraft.filter(other => other !== item);
     render();
-    if (byKeyboard) focusControl(board.querySelector(`input[data-building][value="${item}"]`));
+    focusControl(board.querySelector(`input[data-building][value="${item}"]`));
     return;
   }
   if (field.form?.id !== "setup") return;
+  labelSpace(field);
   readSetup(field.form);
   if (field.name === "useTimeLimit") field.form.elements.timeLimitMinutes.disabled = !config.useTimeLimit;
   if (["mode", "count"].includes(field.name)) render();
