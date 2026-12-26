@@ -150,6 +150,7 @@ let coinMotion = false;
 // 방금 뽑은 카드. waiting이면 앞면을 읽고 직접 넘길 때까지 다음 창을 열지 않는다.
 let drawnCard = null;
 let flipUntil = 0;
+let stage = null;
 let message = "";
 let clockWakeup = null;
 let buildDraft = [];
@@ -521,7 +522,7 @@ function refreshClock() {
   if (clockWakeup !== null) clearTimeout(clockWakeup);
   clockWakeup = null;
   // 기다리는 창에는 마지막 바퀴 안내를 바로 띄우고, 다른 창에서는 하던 일을 그대로 둔다.
-  if (startLastRound() && ["roll", "done"].includes(session.phase) && !diceMotion && !coinMotion && !drawnCard) {
+  if (startLastRound() && ["roll", "done"].includes(session.phase) && !diceMotion && !coinMotion && !drawnCard && !stage) {
     render();
     return;
   }
@@ -1014,12 +1015,13 @@ function gameActionFeedback(action, id, before) {
   let visual = ACTION_VISUALS[action];
   let tile = tiles[id];
   let path = transaction?.path;
+  let strike = null;
   const flows = transactions.filter(entry => entry.amount > 0).map(entry => ({
-    kind: "cash", label: money(entry.amount), from: { account: entry.from }, to: { account: entry.to },
+    kind: "cash", amount: entry.amount, from: { account: entry.from }, to: { account: entry.to },
   }));
   if (action === "pay") {
     const tier = tollTier(transaction?.amount ?? 0);
-    visual = before.debt?.after === "offer" ? { kind: "toll", label: ["통행료 이체", "큰 통행료!", "엄청난 통행료!"][tier], sign: "−", tier }
+    visual = before.debt?.after === "offer" ? { kind: "toll", label: ["통행료 이체", "큰 통행료!", "엄청난 통행료!"][tier], sign: "−" }
       : { kind: "toll", label: "세금 납부", sign: "−" };
     tile = tiles[current().pos];
   }
@@ -1038,9 +1040,10 @@ function gameActionFeedback(action, id, before) {
     tile = tiles[before.cityPicks?.target];
     const card = cards[before.card];
     if (tile && card?.[2] === "공격") {
-      visual = { kind: "strike", label: session.attack ? "공격 카드 사용" : "공격 적용" };
+      visual = { kind: "strike", label: session.attack ? "공격 카드 사용" : "공격 성공" };
       path = `${card[0]} → ${tile.name}`;
       flows.unshift({ kind: "strike", label: card[0], from: { player: playerIndex() }, to: { tile: tile.id } });
+      strike = { card: before.card, target: tile.id, step: session.attack ? "aim" : "full" };
     } else if (tile && before.card === "give") {
       visual = { kind: "acquire", label: "도시 소유권 이전" };
     } else if (tile && before.card === "organize") {
@@ -1051,11 +1054,16 @@ function gameActionFeedback(action, id, before) {
     const { target, owner } = before.attack;
     const blocked = action !== "unblocked";
     tile = tiles[target];
-    visual = blocked ? { kind: "guard", label: "공격 방어 성공" } : { kind: "strike", label: "공격 적용" };
+    visual = blocked ? { kind: "guard", label: "공격 방어 성공" } : { kind: "strike", label: "공격 성공" };
     const card = cards[blocked ? before.accounts[owner].held : before.card];
     path = `${card[0]} → ${tile.name}`;
     flows.unshift({ kind: visual.kind, label: blocked ? card[0] : "공격 적용",
       from: blocked ? { account: owner } : { tile: target }, to: { tile: target } });
+    strike = { card: before.card, target, step: "hit", guard: blocked ? before.accounts[owner].held : null };
+  }
+  if (strike && strike.step !== "aim" && !strike.guard) {
+    Object.assign(strike, attackOutcome(strike, before));
+    path += ` · ${strike.word}`;
   }
   if (!visual || !tile) return null;
   const ownershipPaths = [];
@@ -1072,35 +1080,132 @@ function gameActionFeedback(action, id, before) {
   }
   const deltas = session.accounts.map((account, index) => account.cash - before.accounts[index].cash);
   const placed = newPieces(before);
-  return { ...visual, tile: tile.id, amount: transaction?.amount ?? null, path: path ?? tile.name, deltas, flows, ownershipPaths, placed, pieces: Object.values(placed).flat() };
+  return { ...visual, tile: tile.id, amount: transaction?.amount ?? null, path: path ?? tile.name, deltas, flows, strike, ownershipPaths, placed, pieces: Object.values(placed).flat() };
 }
 
-const EFFECT_SYMBOLS = { cash: "Ⓜ", deed: "▤", strike: "↯", guard: "⬟" };
+// 공격으로 바뀐 칸과 무너진 건물, 화면에 띄울 결과를 정리한다.
+function attackOutcome({ card, target }, before) {
+  const changed = purchasable.filter(tile => JSON.stringify(before.estates[tile.id]) !== JSON.stringify(estate(tile.id))).map(tile => tile.id);
+  const fallen = {};
+  if (["damage", "groupDamage"].includes(card)) {
+    for (const id of changed) fallen[id] = before.estates[id].buildings.filter(item => !estate(id).buildings.includes(item));
+  }
+  const lost = Object.values(fallen).flat();
+  const words = { swap: "도시가 바뀌었다!", liquidate: "은행에 팔렸다!", outage: "다음 통행료 면제!", fog: "다음 통행료 절반!", warning: "다음 통행료 절반!" };
+  const word = words[card] ?? (lost.length ? `${lost.length === 1 ? withParticle(ITEMS[lost[0]], "이", "가") : "건물이"} 무너졌다!` : "공격 성공!");
+  return { hits: changed.length ? changed : [target], fallen, word };
+}
+
+const EFFECT_SYMBOLS = { deed: "▤", strike: "↯", guard: "⬟" };
 
 function effectAnchor(endpoint, kind) {
   if (endpoint.tile !== undefined) return board.querySelector(`[data-action="tile"][data-value="${endpoint.tile}"]`);
   if (endpoint.account === null) return board.querySelector("[data-effect-bank]");
   const index = endpoint.player ?? (current().account === endpoint.account
     ? playerIndex() : session.players.findIndex(player => player.account === endpoint.account));
-  const anchor = kind === "cash" ? ".cash" : ".who";
-  return document.querySelector(`[data-effect-player="${index}"] ${anchor}`);
+  return document.querySelector(`[data-effect-player="${index}"]${kind === "cash" ? "" : " .who"}`);
 }
 
-function playActionFeedback(feedback) {
-  if (!actionEffects || !feedback || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
-  const point = (endpoint, kind) => {
-    const rect = effectAnchor(endpoint, kind)?.getBoundingClientRect();
-    if (!rect?.width || !rect.height) return null;
-    return {
-      x: Math.min(innerWidth - 55, Math.max(55, rect.left + rect.width / 2)),
-      y: Math.min(innerHeight - 22, Math.max(22, rect.top + rect.height / 2)),
-    };
+const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+// styles.css의 --h와 같은 값이다.
+const unit = () => Math.max(5.5, Math.min(innerHeight / 100, innerWidth / 176));
+
+function effectPoint(endpoint, kind, margin = 5) {
+  const rect = effectAnchor(endpoint, kind)?.getBoundingClientRect();
+  if (!rect?.width || !rect.height) return null;
+  const side = margin * unit();
+  return {
+    x: Math.min(innerWidth - side, Math.max(side, rect.left + rect.width / 2)),
+    y: Math.min(innerHeight - side, Math.max(side, rect.top + rect.height / 2)),
   };
+}
+
+function boardCenter() {
+  const rect = board.querySelector(".center").getBoundingClientRect();
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+}
+
+const between = (from, to, part) => ({ x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part });
+const place = ({ x, y }, scale = 1, turn = 0) => `translate(${x}px,${y}px) scale(${scale}) rotate(${turn}deg)`;
+
+function addEffect(style, html) {
+  const node = document.createElement("div");
+  node.className = `stage-item ${style}`;
+  node.innerHTML = html;
+  actionEffects.append(node);
+  return node;
+}
+
+function animateEffect(node, frames, options) {
+  const animation = node.animate(frames, { fill: "both", ...options });
+  stage?.animations.push(animation);
+  return animation;
+}
+
+const BILL_FACE = `<rect width="120" height="58" rx="4" fill="#e6f1d4" stroke="#2f6b4a" stroke-width="2.5"/><rect x="6" y="6" width="108" height="46" rx="2" fill="none" stroke="#6ea77f" stroke-width="1.4"/>
+  <path d="M8 42q13-14 26 0t26 0 26 0 26 0M8 48q13-14 26 0t26 0 26 0 26 0" fill="none" stroke="#a9cfa6" stroke-width="1.3"/>
+  <circle cx="60" cy="29" r="17" fill="#fdf6d8" stroke="#2f6b4a" stroke-width="2"/><g stroke="#2f6b4a" stroke-width="2.2" fill="none"><circle cx="60" cy="29" r="9"/><path d="M60 16v26M47 29h26M51 20l18 18M69 20l-18 18"/></g><circle cx="60" cy="29" r="3" fill="#e0a526"/>
+  <text x="25" y="25" font-size="9.5" font-weight="900" text-anchor="middle" fill="#2f6b4a">한바퀴</text><text x="96" y="25" font-size="13" font-weight="900" text-anchor="middle" fill="#2f6b4a">Ⓜ</text>`;
+const billPack = (x, y) => `<g transform="translate(${x} ${y})"><path d="M0 8h120v64q0 4-4 4H4q-4 0-4-4z" fill="#c4d9ae" stroke="#2f6b4a" stroke-width="2.5"/><path d="M2 62h116M2 66h116M2 70h116" stroke="#6b9a72" stroke-width="1.5"/>${BILL_FACE}
+  <path d="M78 0h17v76h-17z" fill="#f0b63a" stroke="#a86f12" stroke-width="1.6"/><path d="M81 0v76M92 0v76" stroke="#ffe39a" stroke-width="1.6"/></g>`;
+const billArt = (width, box, body) => `<svg class="bills" style="width:calc(var(--h)*${width})" viewBox="0 0 ${box}">${body}</svg>`;
+const BILLS = {
+  note: width => billArt(width, "120 58", BILL_FACE),
+  bundle: width => billArt(width, "120 78", billPack(0, 0)),
+  pile: width => billArt(width, "270 190", [[0, 112], [142, 112], [72, 98], [16, 72], [136, 74], [76, 34]].map(([x, y]) => billPack(x, y)).join("")),
+};
+// 금액이 커질수록 낱장, 묶음, 여러 묶음, 더미로 바뀐다. half는 화면 끝에서 띄울 거리다.
+const BILL_SIZES = [
+  { art: "note", width: 13, label: 3.4, drop: 5.4, half: 8, arrive: 1200, spin: 13 },
+  { art: "bundle", width: 16, label: 4, drop: 7, half: 9, arrive: 1250, spin: 5 },
+  { art: "bundle", width: 18, label: 4.8, drop: 8, half: 10, arrive: 1400, spin: 4 },
+  { art: "pile", width: 29, label: 6, drop: 11.5, half: 15.5, arrive: 1500, spin: 2 },
+];
+const billSize = amount => amount >= 1_000_000 ? 3 : amount >= 300_000 ? 2 : amount >= 100_000 ? 1 : 0;
+
+// 판 가운데 쪽으로 휘어 날아가 모두가 보게 한다. 창이 열려 있을 때는 curve를 0으로 두어 글자를 덜 가린다. arrive는 도착할 때까지의 밀리초다.
+function flyBills(html, start, end, { arrive, delay = 0, spin = 0, hold = arrive * .28, rest = 650, curve = 20 }) {
+  const node = addEffect("stage-bills", html);
+  const total = arrive + rest;
+  const offset = time => Math.min(1, time / total);
+  const middle = between(start, end, .5);
+  const center = boardCenter();
+  const reach = Math.hypot(center.x - middle.x, center.y - middle.y);
+  const bend = reach ? Math.min(1, unit() * curve / reach) : 0;
+  const frames = [
+    { transform: place(start, .3), opacity: 0, offset: 0 },
+    { transform: place(start, 1.15), opacity: 1, offset: offset(hold * .7) },
+    { transform: place(start), opacity: 1, offset: offset(hold) },
+  ];
+  for (let step = 1; step <= 12; step += 1) {
+    const time = step / 12;
+    const eased = time < .5 ? 2 * time * time : 1 - (2 - 2 * time) ** 2 / 2;
+    const lift = Math.sin(Math.PI * eased);
+    const point = between(start, end, eased);
+    point.x += (center.x - middle.x) * bend * lift;
+    point.y += (center.y - middle.y) * bend * lift;
+    frames.push({ transform: place(point, 1 + lift * .18, Math.sin(eased * Math.PI * 2) * spin), opacity: 1, offset: offset(hold + (arrive - hold) * time) });
+  }
+  frames.push({ transform: place(end, 1.15), opacity: 1, offset: offset(arrive + rest * .2) },
+    { transform: place(end), opacity: 1, offset: offset(arrive + rest * .65) }, { transform: place(end, .6), opacity: 0, offset: 1 });
+  animateEffect(node, frames, { duration: total, delay }).finished.then(() => node.remove(), () => {});
+}
+
+const billLabel = (amount, { label, drop }) => `<b style="top:calc(var(--h)*${drop});font-size:calc(var(--h)*${label})">${short(amount)}</b>`;
+
+// 바로 다음 창이 열리는 행동의 효과다. 월급이나 구매 돈도 같은 지폐로 1초 안에 보여 준다.
+function playActionFeedback(feedback) {
+  if (!actionEffects || !feedback || reducedMotion()) return;
   feedback.flows.forEach((flow, index) => {
-    const start = point(flow.from, flow.kind);
-    const end = point(flow.to, flow.kind);
+    const start = effectPoint(flow.from, flow.kind, 9);
+    const end = effectPoint(flow.to, flow.kind, 9);
     if (!start || !end) return;
     const delay = Math.min(index, 4) * 170;
+    if (flow.kind === "cash") {
+      const size = BILL_SIZES[Math.min(1, billSize(flow.amount))];
+      flyBills(BILLS[size.art](size.width * .8) + billLabel(flow.amount, { label: 3.2, drop: size.drop * .8 }), start, end, { arrive: 660, delay, spin: size.spin, hold: 130, rest: 380, curve: 0 });
+      return;
+    }
     const packet = document.createElement("span");
     packet.className = `action-packet action-packet--${flow.kind}`;
     packet.innerHTML = `<b>${EFFECT_SYMBOLS[flow.kind]}</b>${escapeText(flow.label)}`;
@@ -1120,31 +1225,200 @@ function playActionFeedback(feedback) {
       node.addEventListener("animationend", () => node.remove(), { once: true });
       actionEffects.append(node);
     }
-    if (feedback.tier && flow.kind === "cash") showerCoins(start, end, feedback.tier);
   });
 }
 
-// 큰 통행료는 동전이 줄지어 날아간다. 돈 표시와 같은 때에 끝난다.
-function showerCoins(start, end, tier) {
-  const count = tier * 9;
-  for (let index = 0; index < count; index += 1) {
-    const coin = document.createElement("span");
-    coin.className = "effect-coin";
-    coin.textContent = "Ⓜ";
-    const spread = () => (Math.random() - .5) * 70;
-    coin.style.left = `${start.x + spread()}px`;
-    coin.style.top = `${start.y + spread() * .5}px`;
-    actionEffects.append(coin);
-    const x = end.x - start.x + spread();
-    const y = end.y - start.y + spread() * .5;
-    coin.animate([
-      { opacity: 0, transform: "translate(-50%,-50%) scale(.5)" },
-      { opacity: 1, transform: "translate(-50%,-50%) scale(1.1)", offset: .15 },
-      { opacity: 1, transform: `translate(calc(-50% + ${x / 2}px),calc(-50% + ${y / 2 - 60 - Math.random() * 60}px)) rotate(180deg)`, offset: .55 },
-      { opacity: 1, transform: `translate(calc(-50% + ${x}px),calc(-50% + ${y}px)) rotate(360deg)`, offset: .92 },
-      { opacity: 0, transform: `translate(calc(-50% + ${x}px),calc(-50% + ${y}px)) scale(1.5)` },
-    ], { duration: 720, delay: index / count * 330, easing: "ease-in-out", fill: "both" }).finished.then(() => coin.remove(), () => coin.remove());
+// 통행료, 인수, 공격은 끝까지 보여 준 뒤에 다음 창을 연다. 규칙 계산과 저장은 이미 끝났고,
+// 그동안 화면에는 행동하기 전의 판과 잔액이 남아 있다.
+const isStaged = (flow, feedback) => flow.kind === "cash" ? flow.from.account !== null && flow.to.account !== null
+  : Boolean(feedback.strike) && ["strike", "guard"].includes(flow.kind);
+
+function canStage(feedback) {
+  return Boolean(actionEffects && feedback) && !reducedMotion() && feedback.flows.some(flow => isStaged(flow, feedback));
+}
+
+function startStage(feedback, before, reveal) {
+  const flows = feedback.flows.filter(flow => isStaged(flow, feedback));
+  feedback.flows = feedback.flows.filter(flow => !flows.includes(flow));
+  actionEffects.replaceChildren();
+  stage = { animations: [], timers: [], reveal, sound: null };
+  board.classList.add("board--staging");
+  const hint = addEffect("stage-hint", "Space 또는 클릭으로 넘기기");
+  const center = board.querySelector(".center").getBoundingClientRect();
+  animateEffect(hint, [{ opacity: 0 }, { opacity: .9 }], { duration: 300, delay: 300 });
+  hint.style.transform = `translate(${center.left + center.width / 2}px,${center.bottom - unit() * 3}px) translate(-50%,-50%)`;
+  try {
+    later(feedback.strike ? stageStrike(feedback.strike) : stagePayment(flows, before), endStage);
+  } catch (error) {
+    // 효과를 그리지 못해도 게임은 이어 간다.
+    console.error(error);
+    endStage();
   }
+}
+
+const later = (after, callback) => stage.timers.push(setTimeout(callback, after));
+
+// 도착하거나 부딪히는 순간에 소리를 낸다. 그 전에 넘기면 넘길 때 낸다.
+function soundAt(after, name, detail) {
+  const lead = 400;
+  const play = () => {
+    stage.sound = null;
+    playSound(name, lead, detail);
+  };
+  stage.sound = play;
+  later(after - lead, play);
+}
+
+function endStage() {
+  if (!stage) return;
+  const { animations, timers, reveal, sound } = stage;
+  sound?.();
+  timers.forEach(clearTimeout);
+  stage = null;
+  animations.forEach(animation => animation.cancel());
+  actionEffects.replaceChildren();
+  board.classList.remove("board--staging");
+  // 넘기려고 누른 키가 새로 열린 창의 버튼까지 누르지 않게 한다.
+  flipUntil = Math.max(flipUntil, performance.now() + 350);
+  reveal();
+}
+
+function stageRing(point, color, delay = 0) {
+  const ring = addEffect("stage-ring", "");
+  ring.style.setProperty("--ring", color);
+  animateEffect(ring, [{ transform: place(point, .3), opacity: 1 }, { transform: place(point, 1.7), opacity: 0 }], { duration: 550, delay, easing: "ease-out" });
+}
+
+function countCash(account, from, to, duration) {
+  const owner = stage;
+  const started = performance.now();
+  const labels = session.players.flatMap((player, index) => player.account === account ? [...document.querySelectorAll(`[data-effect-player="${index}"] .cash`)] : []);
+  for (const label of labels) {
+    label.classList.add(to > from ? "cash--up" : "cash--down");
+    animateEffect(label, [{ transform: "scale(1)" }, { transform: "scale(1.2)", offset: .3 }, { transform: "scale(1)" }], { duration: duration + 200 });
+  }
+  const tick = () => {
+    if (stage !== owner) return;
+    const part = Math.min(1, (performance.now() - started) / duration);
+    const value = part === 1 ? to : Math.round((from + (to - from) * part) / 1000) * 1000;
+    for (const label of labels) label.textContent = number.format(value);
+    if (part < 1) requestAnimationFrame(tick);
+  };
+  tick();
+}
+
+function stagePayment(flows, before) {
+  let length = 0;
+  for (const { from, to, amount } of flows) {
+    const level = billSize(amount);
+    const size = BILL_SIZES[level];
+    const start = effectPoint(from, "cash", size.half);
+    const end = effectPoint(to, "cash", size.half);
+    const h = unit();
+    if (start && end) {
+      const fly = (html, x, y, options) => flyBills(html, { x: start.x + x * h, y: start.y + y * h }, { x: end.x + x * h, y: end.y + y * h }, options);
+      if (level === 0) fly(BILLS.note(12), -3, 2, { arrive: 1300, delay: 110, spin: -16 });
+      if (level === 2) for (const index of [3, 2, 1]) fly(BILLS.bundle(14), (index - 2) * 3, index % 2 * 2, { arrive: 1340 + index * 110, delay: index * 90, spin: 7 - index * 4 });
+      flyBills(BILLS[size.art](size.width) + billLabel(amount, size), start, end, size);
+    }
+    countCash(from.account, before.accounts[from.account].cash, session.accounts[from.account].cash, 650);
+    later(size.arrive, () => {
+      countCash(to.account, before.accounts[to.account].cash, session.accounts[to.account].cash, 550);
+      if (!end) return;
+      stageRing(end, "#ffd23e");
+      const count = [0, 0, 10, 17][level];
+      for (let index = 0; index < count; index += 1) {
+        const angle = index / count * Math.PI * 2;
+        const reach = (13 + Math.random() * 9) * h;
+        const x = Math.min(innerWidth - 4 * h, Math.max(4 * h, end.x + Math.cos(angle) * reach));
+        const y = end.y + Math.sin(angle) * reach * .8;
+        const turn = angle * 60;
+        const loose = addEffect("stage-bills", BILLS.note(7));
+        actionEffects.prepend(loose);
+        animateEffect(loose, [
+          { transform: place(end, .4), opacity: 0 }, { transform: place({ x, y }, 1, turn), opacity: 1, offset: .45 },
+          { transform: place({ x, y: y + 9 * h }, 1, turn + 90), opacity: 0 },
+        ], { duration: 640, easing: "ease-out" });
+      }
+    });
+    soundAt(size.arrive, level > 1 ? "jackpot" : "cash", level - 1);
+    length = Math.max(length, size.arrive + 650);
+  }
+  return length;
+}
+
+const STRIKE_SYMBOLS = { outage: "🌙", fog: "🌫️", warning: "🚧", groupDamage: "🌀", damage: "🌪️", liquidate: "💰", swap: "🔄" };
+const UMBRELLA = `<svg viewBox="0 0 120 110"><path d="M60 8v88q0 9 9 9t9-9" fill="none" stroke="#7a4a1a" stroke-width="6" stroke-linecap="round"/>
+  <path d="M4 62Q10 8 60 8t56 54q-9-9-18 0-10-9-19 0-9-9-19 0-9-9-19 0-9-9-19 0-9-9-18 0z" fill="#2aa198" stroke="#fff" stroke-width="4"/><path d="M41 62Q42 22 60 8q18 14 19 54-9-9-19 0-9-9-19 0" fill="#7fe0d3"/></svg>`;
+
+function stageWord(text, tile, style = "") {
+  const node = addEffect("stage-word", `<b class="${style}">${text}</b>`);
+  const center = boardCenter();
+  const spot = between(tile, center, .34);
+  const half = node.firstChild.offsetWidth / 2 + unit() * 2;
+  spot.x = Math.min(innerWidth - half, Math.max(half, spot.x));
+  animateEffect(node, [
+    { transform: place({ x: spot.x, y: spot.y + 3 * unit() }, .4), opacity: 0 }, { transform: place(spot, 1.15), opacity: 1, offset: .25 },
+    { transform: place(spot), opacity: 1 },
+  ], { duration: 550 });
+}
+
+function strikeTile(id, fallen = []) {
+  const square = effectAnchor({ tile: id });
+  const point = effectPoint({ tile: id });
+  const h = unit();
+  stageRing(point, "#ff5a36");
+  stageRing(point, "#ffd23e", 120);
+  animateEffect(square, [0, -1, 1, -.8, .8, -.4, .4, 0].map(step => ({ transform: `translateX(${step * h}px)` })), { duration: 520 });
+  animateEffect(square, [{ filter: "none" }, { filter: "brightness(1.3) sepia(1) saturate(6) hue-rotate(-40deg)", offset: .15 }, { filter: "none" }], { duration: 650 });
+  for (const item of fallen) {
+    const piece = square.querySelector(`.miniature--${MINIATURES[item]}`);
+    if (piece) animateEffect(piece, [
+      { transform: "none", opacity: 1 }, { transform: "translate(60%,-30%) rotate(35deg)", opacity: 1, offset: .4 }, { transform: "translate(220%,90%) rotate(130deg)", opacity: 0 },
+    ], { duration: 800, delay: 120 });
+  }
+}
+
+// aim은 막을지 묻기 전, hit은 물은 뒤, full은 물을 필요가 없을 때다.
+function stageStrike({ card, target, step, guard, hits, fallen, word }) {
+  const h = unit();
+  const tile = effectPoint({ tile: target });
+  const center = boardCenter();
+  const attacker = effectPoint({ player: playerIndex() }, "cash", 9);
+  const near = between(tile, center, Math.min(1, 9 * h / Math.hypot(center.x - tile.x, center.y - tile.y)));
+  const node = addEffect("stage-card", `<div><b>${STRIKE_SYMBOLS[card]}</b>${cards[card][0]}</div>`);
+  const shown = between(step === "hit" ? tile : attacker, center, step === "hit" ? .5 : .3);
+  const end = guard || step === "aim" ? near : tile;
+  const travel = step === "hit" ? 750 : 1050;
+  animateEffect(node, [
+    { transform: place(step === "hit" ? shown : attacker, .3), opacity: 0 }, { transform: place(shown, 1.35), opacity: 1, offset: .25 },
+    { transform: place(shown, 1.3), opacity: 1, offset: .5 }, { transform: place(end, .75, 360), opacity: 1 },
+  ], { duration: travel, easing: "ease-in" });
+  if (step === "aim") {
+    playSound("card");
+    return travel + 200;
+  }
+  if (!guard) {
+    soundAt(travel, "strike");
+    later(travel, () => {
+      node.remove();
+      for (const id of hits) strikeTile(id, fallen[id]);
+      stageWord(word, tile);
+    });
+    return travel + 1250;
+  }
+  const shield = addEffect("stage-guard", guard === "shield" ? UMBRELLA : `<div>${cards[guard][0]}</div>`);
+  const spot = { x: tile.x, y: tile.y - 3 * h };
+  animateEffect(shield, [
+    { transform: place({ x: spot.x, y: spot.y + 5 * h }, .2), opacity: 0 }, { transform: place(spot, 1.15), opacity: 1, offset: .6 }, { transform: place(spot), opacity: 1 },
+  ], { duration: 330, delay: travel - 350 });
+  soundAt(travel, "guard");
+  later(travel, () => {
+    stageRing(near, "#7cf9df");
+    animateEffect(node, [{ transform: place(near, .75, 360), opacity: 1 }, { transform: place(between(near, { x: center.x + 20 * h, y: center.y - 8 * h }, 1.1), .6, 1000), opacity: 0 }], { duration: 600, easing: "ease-out" });
+    stageWord("막았다!", tile, "good");
+  });
+  return travel + 1050;
 }
 
 // 칸 위에 짧은 글자를 띄운다.
@@ -1807,7 +2081,7 @@ function hopPawn(start) {
 // 뛰는 말 위에 남은 칸 수를 띄운다.
 function stepsLeft() {
   const left = diceMotion.distance - diceMotion.step;
-  return left > 0 ? `<span class="steps">${left}</span>` : "";
+  return left > 0 ? `<span class="pawn-steps">${left}</span>` : "";
 }
 
 function boardPawns(id, occupants) {
@@ -1925,6 +2199,8 @@ function renderSeats(due = pendingToll()) {
     element.hidden = index < 0;
     element.className = `seat seat--${position}`;
     element.innerHTML = "";
+    // 인원이 줄어든 새 게임에서 숨은 자리가 앞 게임의 사람 번호를 갖고 있지 않게 한다.
+    delete element.dataset.effectPlayer;
     if (index >= 0) seatPanel(element, index, due, position === "top" || position === "bottom" ? 11 : 15);
   }
 }
@@ -2157,16 +2433,21 @@ function mutate(callback, action, id) {
     session = before;
     message = error.message || "처리할 수 없습니다.";
   }
-  render();
-  if (actionFeedback && actionFeedback !== lastFeedback) {
-    playActionFeedback(actionFeedback);
-    playFeedbackSound(actionFeedback);
-  }
-  if (news?.fresh) {
-    news.fresh = false;
-    playSound(news.sets.length ? "monopoly" : "near", 950);
-  }
-  if (before && session?.players.length === before.players.length && before.players[before.order[before.cursor]].pos !== session.players[before.order[before.cursor]].pos) showArrival(before.order[before.cursor]);
+  const acted = actionFeedback && actionFeedback !== lastFeedback;
+  const reveal = () => {
+    render();
+    if (acted) {
+      playActionFeedback(actionFeedback);
+      playFeedbackSound(actionFeedback);
+    }
+    if (news?.fresh) {
+      news.fresh = false;
+      playSound(news.sets.length ? "monopoly" : "near", 950);
+    }
+    if (before && session?.players.length === before.players.length && before.players[before.order[before.cursor]].pos !== session.players[before.order[before.cursor]].pos) showArrival(before.order[before.cursor]);
+  };
+  if (acted && canStage(actionFeedback)) startStage(actionFeedback, before, reveal);
+  else reveal();
 }
 
 // 효과음은 파일 없이 브라우저가 바로 만들어 낸다. 켜고 끈 상태는 게임과 따로 이 브라우저에 저장한다.
@@ -2303,7 +2584,7 @@ function playFeedbackSound(feedback) {
   // 여러 개가 한꺼번에 도착하면 종류마다 한 번만 낸다.
   for (const kind of new Set(feedback.flows.map(flow => flow.kind))) {
     const order = Math.min(feedback.flows.findIndex(flow => flow.kind === kind), 4);
-    playSound(kind === "cash" && feedback.tier ? "jackpot" : kind, still ? 420 : order * 170 + 660, feedback.tier);
+    playSound(kind, still ? 420 : order * 170 + 660);
   }
   // 칸에 떨어지는 건물이 바닥에 닿는 때다. styles.css의 .drop과 맞춘다.
   feedback.pieces.forEach((piece, index) => playSound(piece === "landmark" ? "landmark" : "build", (still ? 420 : 650) + index * 320));
@@ -2324,7 +2605,7 @@ function toggleSound() {
 }
 
 function canThrowDice() {
-  return session && !diceMotion && !coinMotion && !dialog.open && (session.phase === "roll" || (session.phase === "done" && session.extra));
+  return session && !diceMotion && !coinMotion && !stage && !dialog.open && (session.phase === "roll" || (session.phase === "done" && session.extra));
 }
 
 function waitForAnimation(milliseconds) {
@@ -2449,13 +2730,17 @@ function viewDeed(id) {
 }
 
 document.addEventListener("click", event => {
+  if (stage) {
+    endStage();
+    return;
+  }
   const control = event.target.closest("button[data-action]");
   if (!control || control.disabled || diceMotion || coinMotion) return;
   const { action, value } = control.dataset;
   const id = Number(value);
   if (event.detail && !control.closest("#turn-controls, dialog")) control.blur();
 
-  // 카드가 뒤집히는 동안 눌러 내용을 읽기 전에 넘어가지 않게 한다.
+  // 카드가 뒤집히는 동안이나 효과를 막 넘긴 때에 눌러 내용을 읽기 전에 넘어가지 않게 한다.
   if (performance.now() < flipUntil && control.closest("#turn-controls")) return;
   if (action === "readCard") {
     drawnCard = null;
@@ -2562,6 +2847,12 @@ document.addEventListener("pointermove", event => {
 });
 
 document.addEventListener("keydown", event => {
+  if (stage) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    event.preventDefault();
+    if (!event.repeat && (event.code === "Space" || ["Enter", "Escape"].includes(event.key))) endStage();
+    return;
+  }
   if (event.key === "Escape" && deedView !== null && !dialog.open) {
     viewDeed(null);
     return;

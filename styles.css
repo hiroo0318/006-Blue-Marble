@@ -134,7 +134,7 @@ label:has(input:is([type=checkbox],[type=radio]):focus){position:relative;z-inde
 .pawns--s .face--tail::before{left:50%;bottom:calc(var(--h)*-1.25);translate:-50% 0}.pawns--n .face--tail::before{left:50%;top:calc(var(--h)*-1.25);translate:-50% 0}
 .pawns--w .face--tail::before{top:50%;left:calc(var(--h)*-1.25);translate:0 -50%}.pawns--e .face--tail::before{top:50%;right:calc(var(--h)*-1.25);translate:0 -50%}
 .pawns .face--hop{z-index:2;box-shadow:0 0 0 calc(var(--h)*.4) #ffd23e;transform-origin:50% 100%;animation:none}
-.steps{position:absolute;left:50%;top:-.95em;transform:translateX(-50%);display:grid;place-items:center;min-width:1.5em;height:1.5em;border-radius:50%;background:#ffd23e;color:#3b2800;box-shadow:0 0 0 .1em #fff,0 .15em .3em #0008;font-size:calc(var(--h)*2);font-weight:950;line-height:1}
+.pawn-steps{position:absolute;left:50%;top:-.95em;transform:translateX(-50%);display:grid;place-items:center;min-width:1.5em;height:1.5em;border-radius:50%;background:#ffd23e;color:#3b2800;box-shadow:0 0 0 .1em #fff,0 .15em .3em #0008;font-size:calc(var(--h)*2);font-weight:950;line-height:1}
 .pawn-shadow{position:absolute;z-index:0;border-radius:50%;background:radial-gradient(closest-side,#050c14bf 45%,#050c1480 76%,#fff3c480 84%,#fff3c400)}
 @keyframes pawn-float{50%{transform:translateY(-6%)}}
 
@@ -427,10 +427,8 @@ dialog .history li{display:flex;justify-content:space-between;gap:10px;margin:0;
 .action-packet--deed,.action-impact--deed{--effect-ink:#233956;--effect-face:#eaf3ff;--effect-glow:#b8d6ff}
 .action-packet--strike,.action-impact--strike{--effect-ink:#4f2116;--effect-face:#ffceb5;--effect-glow:#ff8c62}
 .action-packet--guard,.action-impact--guard{--effect-ink:#173f3c;--effect-face:#b8fff0;--effect-glow:#7cf9df}
-.action-packet{display:flex;align-items:center;gap:5px;padding:4px 7px;border-radius:5px;border:1px solid var(--effect-glow);box-shadow:0 3px 0 var(--effect-ink),0 0 13px var(--effect-glow);background:var(--effect-face);color:var(--effect-ink);font-size:clamp(10px,1.15vw,15px);font-weight:900;white-space:nowrap;animation:action-flight 1s linear both}
-.action-packet--cash{border-radius:999px}
+.action-packet{display:flex;align-items:center;gap:5px;padding:4px 7px;border-radius:5px;border:1px solid var(--effect-glow);box-shadow:0 3px 0 var(--effect-ink),0 0 13px var(--effect-glow);background:var(--effect-face);color:var(--effect-ink);font-size:calc(var(--h)*2);font-weight:900;white-space:nowrap;animation:action-flight 1s linear both}
 .action-packet b{display:grid;place-items:center;width:1.35em;height:1.35em;border-radius:3px;background:var(--effect-ink);color:var(--effect-face)}
-.action-packet--cash b{border-radius:50%}
 .action-impact{width:43px;aspect-ratio:1;border-radius:50%;border:3px solid var(--effect-glow);box-shadow:0 0 14px var(--effect-glow),inset 0 0 12px var(--effect-glow);animation:action-impact 450ms ease-out both}
 .action-impact--strike{border-style:dashed}
 .action-impact--guard{border-width:5px}
@@ -446,7 +444,22 @@ dialog .history li{display:flex;justify-content:space-between;gap:10px;margin:0;
   100%{opacity:0;transform:translate(-50%,-50%) scale(2)}
 }
 
-.effect-coin{position:absolute;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff1b0,#ffc42e 55%,#c98512);color:#7a4a00;font-size:15px;font-weight:900;box-shadow:0 2px 0 #9a6200}
+/* 통행료와 공격을 보여 주는 동안 다음 창을 잠시 숨긴다. */
+.window{transition:opacity .2s,transform .25s,visibility .2s}.board--staging .window{opacity:0;visibility:hidden;transform:translateY(calc(var(--h)*2));animation:none}
+.board--staging .tile-attack{visibility:hidden}
+.stage-item{position:absolute;left:0;top:0}
+.stage-bills{width:0;height:0}.stage-bills>*{position:absolute;transform:translate(-50%,-50%)}
+.bills{display:block;overflow:visible;filter:drop-shadow(0 calc(var(--h)*.4) calc(var(--h)*.4) #0007)}
+.stage-bills>b{padding:.05em .5em;border-radius:99px;background:#7c1f12;border:calc(var(--h)*.3) solid #fff;color:#fff;font-weight:950;letter-spacing:-.03em;white-space:nowrap;box-shadow:0 3px 10px #0009}
+.stage-ring{--ring:#ffd23e;width:calc(var(--h)*16);height:calc(var(--h)*16);margin:calc(var(--h)*-8);border-radius:50%;border:calc(var(--h)*.8) solid var(--ring)}
+.stage-card,.stage-guard,.stage-word{width:0;height:0}.stage-card>*,.stage-guard>*,.stage-word>*{position:absolute;transform:translate(-50%,-50%)}
+.stage-card>div{display:grid;place-content:center;justify-items:center;gap:calc(var(--h)*.6);width:calc(var(--h)*11);height:calc(var(--h)*15);padding:calc(var(--h)*.8);border-radius:calc(var(--h)*1);border:calc(var(--h)*.4) solid #ffd9b8;background:linear-gradient(#a83622,#5f170c);color:#fff;font-size:calc(var(--h)*2);font-weight:900;line-height:1.15;text-align:center;word-break:keep-all;box-shadow:0 0 calc(var(--h)*2.5) #ff7a4d}
+.stage-card b{font-size:calc(var(--h)*4.5)}
+.stage-guard svg{width:calc(var(--h)*16);overflow:visible;filter:drop-shadow(0 calc(var(--h)*.4) calc(var(--h)*.4) #0007)}
+.stage-guard>div{padding:calc(var(--h)*1.6) calc(var(--h)*2);border-radius:calc(var(--h)*1);border:calc(var(--h)*.4) solid #fff;background:linear-gradient(#2f8fd0,#164a80);color:#fff;font-size:calc(var(--h)*2.4);font-weight:950;white-space:nowrap;box-shadow:0 0 calc(var(--h)*2.5) #7cd0ff}
+.stage-word>b{font-size:calc(var(--h)*4.6);font-weight:950;white-space:nowrap;letter-spacing:-.03em;color:#b8321f;-webkit-text-stroke:calc(var(--h)*.9) #fff;paint-order:stroke fill}.stage-word>.good{color:#0f6f63}
+.stage-hint{color:#fff;font-size:calc(var(--h)*1.8);font-weight:800;white-space:nowrap;text-shadow:0 1px 4px #000,0 0 8px #000}
+.cash{justify-self:start;transform-origin:0 50%}.cash.cash--down{color:#ff9b82}.cash.cash--up{color:#8ff5c8}
 .pop{--c:#0e2b3d;position:absolute;padding:.15em .6em;border-radius:99px;background:var(--c);border:3px solid #fff;color:#fff;font-size:clamp(14px,1.5vw,26px);font-weight:950;letter-spacing:-.03em;white-space:nowrap;box-shadow:0 4px 12px #0008;animation:pop-up 950ms ease-out both}
 .pop--open{--c:#8a5a12}.pop--mine{--c:#1a7455}.pop--toll{--c:#b8321f}
 @keyframes pop-up{0%{opacity:0;transform:translate(-50%,-30%) scale(.4)}18%{opacity:1;transform:translate(-50%,-55%) scale(1.18)}30%,75%{opacity:1;transform:translate(-50%,-50%) scale(1)}100%{opacity:0;transform:translate(-50%,-85%) scale(1)}}
