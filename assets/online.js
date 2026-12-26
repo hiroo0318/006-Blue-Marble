@@ -4,6 +4,8 @@ const ROOM_SERVER = "https://ultrjuxpudxlfllovcqq.supabase.co";
 // 브라우저에 넣어도 되는 공개 키다. 권한은 DB 함수가 로그인한 계정으로 확인한다.
 const ROOM_SERVER_KEY = "sb_publishable_972WNRyatAa2xYoRhKlc_A_uKxewYnB";
 const LIVE_PAGE = "https://006-blue-marble.vercel.app/";
+// 로그인이 저장되는 이름. 연결 파일의 기본 이름과 같다.
+const LOGIN_KEY = `sb-${new URL(ROOM_SERVER).hostname.split(".")[0]}-auth-token`;
 const DEVICE_KEY = "hanbakwi-device-v1";
 const ROOM_KEY = "hanbakwi-room-v1";
 const TASK_KEY = "hanbakwi-task-v1";
@@ -89,7 +91,7 @@ function connect() {
       reject(new Error("OFFLINE"));
     };
     document.head.append(script);
-  }).then(() => supabase.createClient(ROOM_SERVER, ROOM_SERVER_KEY, { db: { schema: "bluemarble" }, auth: { flowType: "pkce" } }))
+  }).then(() => supabase.createClient(ROOM_SERVER, ROOM_SERVER_KEY, { db: { schema: "bluemarble" }, auth: { flowType: "pkce", storageKey: LOGIN_KEY } }))
     .catch(error => {
       clientReady = null;
       throw error;
@@ -117,6 +119,11 @@ async function signIn() {
     options: { redirectTo: local ? `${location.origin}/index.html` : `${location.origin}/`, queryParams: { prompt: "select_account" } },
   });
   if (error) throw new Error("OFFLINE");
+}
+
+// 방을 만들기 전에 로그인이 필요하다고 미리 알린다. 연결 파일을 불러오지 않고 저장된 로그인만 본다.
+function loginNote() {
+  return awaySeats().some(Boolean) && !stored(localStorage, LOGIN_KEY) ? '<p class="r-note">다른 단말과 하려면 구글 로그인이 필요해요</p>' : "";
 }
 
 // 다른 서비스의 로그인까지 끊지 않도록 이 브라우저에서만 로그아웃한다.

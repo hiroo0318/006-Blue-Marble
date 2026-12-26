@@ -517,7 +517,7 @@ function startLastRound() {
 }
 
 // 메뉴에서 끝낼 때도 제한 시간과 같이 이번 바퀴를 마저 한다. 결과를 보기 전에는 취소할 수 있다.
-const canCallEnd = () => (!room || room.isHost) && ["roll", "done"].includes(session?.phase) && (!session.lastRound || Boolean(session.endCalled));
+const canCallEnd = () => ["roll", "done"].includes(session?.phase) && (!session.lastRound || Boolean(session.endCalled));
 
 function callEnd(ending) {
   dialog.close();
@@ -533,6 +533,12 @@ function openEnding() {
   const rest = left.length ? `지금 차례인 <b>${escapeText(current().name)}</b> 다음에 <b>${left.map(player => escapeText(player.name)).join(" → ")}</b>까지 하고 끝납니다.`
     : `<b>${escapeText(current().name)}</b>의 차례가 이번 바퀴의 마지막입니다. 이 차례를 마치면 끝납니다.`;
   const head = title => `<div class="dialog-head"><h2>${title}</h2>${button("닫기", "close")}</div>`;
+  // 버튼은 모든 단말에 똑같이 두고, 누르면 방을 만든 사람만 할 수 있다고 알린다.
+  if (room && !room.isHost) {
+    showDialog(`${head(session.endCalled ? "끝내기 취소" : "게임 끝내기")}<p>방을 만든 사람만 할 수 있어요.</p>
+      <p>${room.host_away ? "방을 만든 단말의 연결이 끊겼어요. 방 정보에서 방을 맡으면 할 수 있어요." : "방을 만든 단말에서 같은 버튼을 눌러 주세요."}</p>`);
+    return;
+  }
   showDialog(session.endCalled ? `${head("끝내기 취소")}<p>${rest} 취소하면 게임을 계속합니다.</p>
       <div class="action-grid">${button("끝내기 취소하고 계속하기", "cancelEnd")}</div>`
     : `${head("게임 끝내기")}<p>모두 같은 횟수만큼 하도록 이번 바퀴의 마지막 사람까지 차례를 마친 뒤 끝냅니다. ${rest}</p>
@@ -2260,7 +2266,7 @@ function renderSetup() {
       ${option("allowTakeover", "강제 인수 허용")}${option("allowAttackCards", "공격 포춘카드 허용")}${option("monopolyVictory", "독점 즉시 승리")}
       <div class="choices">${option("useTimeLimit", "제한 시간")}<select name="timeLimitMinutes" aria-label="제한 시간" ${config.useTimeLimit ? "" : "disabled"}>
         ${TIME_LIMIT_CHOICES.map(minutes => `<option value="${minutes}" ${minutes === config.timeLimitMinutes ? "selected" : ""}>${minutes}분</option>`).join("")}</select></div></div></div>
-    <button class="button primary" type="submit">${awaySeats().some(Boolean) ? "방 만들기" : "게임 시작"}</button></form>`;
+    ${loginNote()}<button class="button primary" type="submit">${awaySeats().some(Boolean) ? "방 만들기" : "게임 시작"}</button></form>`;
 }
 
 function renderSeats(due = pendingToll()) {
@@ -2483,7 +2489,6 @@ function render() {
   for (const id of ["history", "undo", "end", "reset"]) document.querySelector(`#${id}-button`).hidden = !session;
   document.querySelector("#undo-button").disabled = room ? !room.canUndo : !previous;
   document.querySelector("#reset-button").textContent = room ? "방 정보" : "새 게임";
-  document.querySelector("#end-button").hidden ||= Boolean(room && !room.isHost);
   // 끝내기로 한 동안에는 같은 버튼으로 취소 창을 연다.
   const endButton = document.querySelector("#end-button");
   const ending = Boolean(session?.endCalled) && session.phase !== "won";

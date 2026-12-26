@@ -536,7 +536,7 @@ dialog .history li{display:flex;justify-content:space-between;gap:10px;margin:0;
 .r-code{display:grid;justify-items:center;gap:calc(var(--h)*.8);text-align:center}
 .r-code b{font-size:calc(var(--h)*4.6);font-weight:950;letter-spacing:.05em;line-height:1;font-variant-numeric:tabular-nums}
 .r-code .qr{width:calc(var(--h)*20);height:calc(var(--h)*20);border-radius:calc(var(--h)*1);background:#fff}
-.window .r-note{padding:.6em 0;text-align:center}
+.window .r-note{padding:.6em 0;text-align:center}#setup .r-note{padding:0}
 .r-place{display:flex;align-items:center;gap:calc(var(--h)*1.6);min-height:calc(var(--h)*6.2);padding:0 calc(var(--h)*1.2) 0 calc(var(--h)*1);border:2px solid #d5c79d;border-radius:calc(var(--h)*1.1);background:#fffdf6;font-size:calc(var(--h)*1.9);font-weight:850}
 .r-place>span:not(.face){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .r-place .face{width:calc(var(--h)*4.2);height:calc(var(--h)*4.2)}
