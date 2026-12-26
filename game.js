@@ -566,7 +566,7 @@ function refreshClock() {
   const seconds = Math.ceil(remaining / 1000);
   const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   const running = session.phase !== "won";
-  clock.textContent = !running ? (session.timeExpired ? "시간 종료" : "게임 종료") : session.lastRound ? "마지막 바퀴" : `남은 시간 ${time}`;
+  clock.textContent = !running ? (session.timeExpired ? "시간 종료" : "게임 종료") : session.lastRound ? "마지막 바퀴" : `${onPhone ? "⏱" : "남은 시간"} ${time}`;
   clock.classList.toggle("game-clock--urgent", running && seconds <= 60);
   if (running && !session.lastRound) clockWakeup = setTimeout(refreshClock, remaining ? (remaining - (seconds - 1) * 1000) : 100);
 }
@@ -2232,7 +2232,7 @@ function renderBoard(due = pendingToll()) {
     const candidate = candidates.has(tile.id);
     const picked = candidate && session.cityPicks?.[active.key] === tile.id;
     const attacked = session?.attack?.target === tile.id;
-    const classes = ["tile", special ? "tile--special" : "", tile.id % 8 ? "" : `tile--corner tile--${tile.kind}`, owner === null ? "" : "tile--owned", owner !== null && owner === turnOwner ? "tile--mine" : "",
+    const classes = ["tile", special ? "tile--special" : "", special && tile.id % 8 ? `tile--pic tile--pic-${tile.kind}` : "", tile.id % 8 ? "" : `tile--corner tile--${tile.kind}`, owner === null ? "" : "tile--owned", owner !== null && owner === turnOwner ? "tile--mine" : "",
       here ? "tile--here" : "", here && !diceMotion && session.phase === "roll" ? "tile--wait" : "", onTrail ? "tile--trail" : "", session?.phase === "move" && session.target === tile.id ? "tile--target" : "",
       candidate ? "tile--candidate" : active ? "tile--dim" : "", picked || attacked ? "tile--picked" : "",
       actionFeedback?.tile === tile.id ? "tile--feedback" : "", placed[tile.id] ? "tile--building" : "", fresh.has(tile.id) ? "tile--set" : ""].filter(Boolean).join(" ");
@@ -2244,7 +2244,8 @@ function renderBoard(due = pendingToll()) {
       here ? "현재 위치" : "", attacked ? "공격 대상" : "", ...hunters.map(id => `${seat(id).name}의 승리가 걸린 칸`)].filter(Boolean).join(", ");
     return `<button type="button" class="${classes}" data-action="tile" data-value="${tile.id}" style="grid-area:${row}/${col};${paint(tile, owner)}"
       ${here ? 'aria-current="location"' : ""} ${candidate ? `aria-pressed="${picked}"` : ""} aria-label="${escapeText(label)}">
-      ${special ? `<i aria-hidden="true">${special[0]}</i>${tile.name}<small>${special[1]}</small>`
+      ${special && tile.id % 8 ? `${tile.name}${tile.kind === "tax" ? ` ${short(TAX)}` : ""}`
+        : special ? `<i aria-hidden="true">${special[0]}</i>${tile.name}<small>${special[1]}</small>`
         : `<span class="tile-name">${owner === null ? "" : ownerChip(owner)}${tile.name}</span><span class="tile-body">${tileBody(tile, property, placed[tile.id])}</span>`}
       ${hunters.map((id, order) => `<span class="tile-star" style="--own:${accountColor(id)};--order:${order}">★</span>`).join("")}
       ${attacked ? '<span class="tile-attack">공격 대상</span>' : goal ? '<span class="tile-attack tile-goal">도착</span>'

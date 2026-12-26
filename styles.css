@@ -63,6 +63,10 @@ h1,h2,h3,p{margin:0}
 /* 말이 설 자리를 비우려고 이름을 바깥쪽 끝에 둔다. */
 .tile--corner{justify-content:flex-end;gap:0;padding-block:calc(var(--h)*.3)}.tile--host,.tile--travel{justify-content:flex-start}.tile--corner i{display:none}
 .tile--start{background-position:center,8% 86%}.tile--prison{background-position:center,97% 94%}.tile--host{background-position:center,56% 61%}.tile--travel{background-position:center,79% 92%}
+/* 동전 정원, 포춘, 세무서: 그림을 칸 전체에 깔고 이름을 아래에 얹는다. 말이 서면 이름이 "여기" 위로 올라간다. */
+.tile--pic{justify-content:flex-end;gap:0;padding:0 0 calc(var(--h)*.35);overflow:hidden;color:#fff;text-shadow:0 1px 2px #000,0 0 4px #000;background:linear-gradient(#0000 52%,#0b1622d9 86%),var(--pic) center/cover}
+.tile--pic-bonus{--pic:url("./assets/tile-bonus.webp")}.tile--pic-card{--pic:url("./assets/tile-card.webp")}.tile--pic-tax{--pic:url("./assets/tile-tax.webp")}
+.tile--pic .tile-attack{text-shadow:none}.tile--pic:has(.tile-attack){padding-bottom:calc(var(--h)*2.05);background:linear-gradient(#0000 22%,#0b1622d9 62%),var(--pic) center/cover}
 /* 차례인 사람의 땅: 도시 이름을 가리지 않게 칸 안팎으로 나눠 두른다. */
 .tile--mine{z-index:1;box-shadow:0 0 0 calc(var(--h)*.42) var(--own)}
 .tile--mine::after{content:"";position:absolute;z-index:1;inset:0;border-radius:inherit;pointer-events:none;border:calc(var(--h)*.22) solid var(--own);box-shadow:inset 0 0 0 calc(var(--h)*.13) #fff}

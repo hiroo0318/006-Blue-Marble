@@ -15,7 +15,7 @@
 .phone .tile-name{height:calc(var(--h)*3);font-size:calc(var(--h)*2.3)}.phone .tile .chip{font-size:.83em}
 .phone .pieces{font-size:calc(var(--h)*3)}.phone .tile .one{font-size:calc(var(--h)*2.1)}.phone .tile .badge{padding:.12em .35em;font-size:calc(var(--h)*2)}
 .phone .empty,.phone .tile--special small{display:none}
-.phone .tile--special{gap:0;font-size:calc(var(--h)*2.2)}.phone .tile--special i{font-size:calc(var(--h)*2.8)}
+.phone .tile--special{gap:0;font-size:calc(var(--h)*2.2)}.phone .tile--special i{font-size:calc(var(--h)*2.8)}.phone .tile--pic-tax:has(.tile-now){padding-left:calc(var(--h)*3.2);letter-spacing:-.06em}
 .phone .tile-attack{font-size:calc(var(--h)*1.9);line-height:1.1}
 .phone .tile:has(.tile-now) .tile-body{padding-bottom:calc(var(--h)*2.2)}.phone .tile:has(.tile-now) .pieces{font-size:calc(var(--h)*2.2)}
 .phone .tile--owned .tile-body:has(.badges){flex-direction:row!important;gap:3px}
@@ -66,6 +66,8 @@
 .phone .tile-tag{font-size:calc(var(--h)*1.9);line-height:1.25;letter-spacing:-.04em;white-space:nowrap}
 .phone .tile-tag--due{background:#a83622;color:#fff}.phone .tile-tag--mine{background:#1a7455;color:#fff}
 /* 넘칠 때 먼저 간격을 줄인다 */
+/* 창이 판 가운데를 거의 채우므로 말이 글자를 가리지 않게 창을 말 위에 둔다 */
+.phone .window--tight{position:relative;z-index:5}
 .phone .window--tight{gap:4px!important;row-gap:4px!important;padding-block:6px 8px!important}
 .phone .window--tight :is(.button,.button.primary,.card-offer){min-height:40px}.phone .window--tight .button.primary{font-size:16px}
 .phone .window--tight .bill{font-size:12.5px;line-height:1.2}.phone .window--tight .bill div{padding:.08em 0}.phone .window--tight .bill .sum{padding-block:.12em;font-size:15px}
@@ -73,6 +75,32 @@
 .phone .window--tight header .face{width:26px;height:26px}.phone .window--tight header h2{font-size:17px}
 .phone .window--tight .standings{font-size:12px}.phone .window--tight .standings :is(td,th){padding-block:.2em}.phone .window--tight.window--winner h2{font-size:20px}.phone .window--tight.window--winner p{font-size:11.5px;line-height:1.2}
 .phone .window--tight .sheet table{font-size:11.5px}.phone .window--tight .sheet :is(td,tbody th){padding-block:.22em}.phone .window--tight .sheet>.sheet-title{padding-block:2px;font-size:16px}
+/* 아이폰처럼 좌우 여백이 있어 판이 좁으면 증서를 위에, 금액과 버튼을 아래에 나란히 둔다 */
+.phone .window--tight.window--deed-window{grid-template-columns:minmax(0,1fr)}
+.phone .window--tight.window--two{column-gap:16px!important}.phone .window--tight .button.even{font-size:14.5px}
+.phone .window--tight.window--deed-window .foot{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);column-gap:14px;align-items:center}
+.phone .window--tight.window--deed-window .button{min-height:36px;margin-bottom:0;padding-block:0;font-size:14px}.phone .window--tight.window--deed-window .button.primary{margin-bottom:4px;font-size:15.5px}
+.phone .window--tight .sheet thead small{letter-spacing:-.07em}
+.phone .window--tight .sheet thead label{letter-spacing:-.07em}
+/* 안내 줄이 함께 나오면 건물 그림 자리를 안내에 쓴다 */
+.phone .window--tight.window--deed-window:has(>:is(.news,.receipt,.warning)) .sheet thead .miniature{display:none}
+.phone .window--tight.window--deed-window:has(>:is(.news,.receipt,.warning)) .sheet thead label span:not(.miniature){flex-direction:row;font-size:10.5px}
+.phone .window--tight.window--deed-window:has(>:is(.news,.receipt,.warning)) .sheet thead :is(th,label){padding-block:2px}
+/* 주소창이 보이는 등 화면이 낮으면 건물 그림을 빼고 줄 간격을 더 줄인다 */
+@media(max-height:385px){
+.phone .window--tight.window--deed-window{padding-block:5px 5px!important}
+.phone .window--tight.window--deed-window .sheet thead .miniature{display:none}
+.phone .board .window--tight.window--deed-window .sheet thead label span:not(.miniature){flex-direction:row;font-size:10.5px}
+.phone .board .window--tight.window--deed-window .sheet thead :is(th,label){padding-block:1px}.phone .window--tight.window--deed-window .sheet thead small{font-size:9.5px;line-height:1.15}
+.phone .window--tight .sheet table{font-size:11px;line-height:1.2}.phone .window--tight .sheet :is(td,tbody th){padding-block:.12em}.phone .window--tight .sheet>.sheet-title{padding-block:0;font-size:14.5px}
+.phone .window--tight.window--deed-window .amount-line{font-size:12px;line-height:1.3}.phone .window--tight.window--deed-window .amount-line b{font-size:13.5px}
+.phone .window--tight.window--deed-window .foot .col{gap:5px}.phone .window--tight.window--deed-window .button{min-height:33px}
+.phone .window--tight .card-offer{min-height:34px;padding-block:0;font-size:13.5px}.phone .window--tight .card-offer small{display:none}
+.phone .window--tight.window--two{padding-block:4px 5px!important;row-gap:2px!important}.phone .window--tight.window--two .button{min-height:33px}.phone .window--tight.window--two .col{gap:4px}
+.phone .window--tight.window--two .amount-line{font-size:12px;line-height:1.3}.phone .window--tight.window--two .amount-line b{font-size:13.5px}
+.phone .window--tight.window--two .route .face{width:24px;height:24px}.phone .window--tight.window--two .bill{font-size:11.5px;line-height:1.15}.phone .window--tight.window--two .bill .sum{font-size:13.5px}
+.phone .window--tight.window--deed-window:has(>:is(.news,.receipt,.warning)) .sheet tbody tr:last-child{display:none}
+}
 .phone .window--tight .jail-scene h2{font-size:17px}.phone .window--tight .jail-roll .dice{margin:0 0 4px}.phone .window--tight .island{width:92px}
 .phone .window--tight .pick-grid{grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
 .phone .window--tight .pick-grid .pick{min-height:38px;padding-bottom:2px;font-size:11.5px}.phone .window--tight .pick-grid .pick>b{font-size:12px}.phone .window--tight .pick-grid .pick>:not(b):not(:last-child),.phone .window--tight .pick-grid .pick>b>*{display:none}
@@ -136,7 +164,7 @@
 #hud-people{flex:1;min-height:0;display:flex;flex-direction:column;gap:5px}
 .hud .bar{flex:none;display:flex;align-items:center;gap:5px;height:32px}
 .hud .bar>span:first-child{flex:1;color:#ffe9b0;font-size:12px;font-weight:800;white-space:nowrap}
-.hud .game-clock{margin:0;padding:2px 6px;font-size:12px}
+.hud .game-clock{flex:none;margin:0;padding:2px 7px;font-size:12px;white-space:nowrap}
 .hud .bar button{height:32px;padding:0 9px;border:1px solid #6d93a5;border-radius:9px;background:#0e2b3d;color:#e4f0f5;font-size:12.5px;font-weight:850;white-space:nowrap}
 .hud .who{display:block;width:auto;min-width:0}
 .other{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:9px;height:36px;padding:0 9px 0 6px;border:1px solid #fff3;border-radius:9px;background:#0a2130;color:#fff;text-align:left}
