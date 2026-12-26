@@ -1359,6 +1359,13 @@ function tollRoute(due) {
     <span class="flow">${due.amount ? short(due.amount) : "0원"}<i aria-hidden="true">→</i></span>${side(owners, seat(due.owner).name, "받아요")}</div>`;
 }
 
+// 통행료만 내고 끝나는 땅은 인수 창이 왜 나오지 않는지 미리 알린다.
+function takeoverLimit(tile) {
+  if (session.allowTakeover === false) return "";
+  const reason = tile.kind !== "city" ? "관광지는" : estate(tile.id).buildings.includes(4) ? "랜드마크가 있는 도시는" : "";
+  return reason && `<p class="takeover-limit">${reason} 인수할 수 없어요</p>`;
+}
+
 function tollWindow(due) {
   const factors = tollFactors(due.tile, session.debt.card);
   return { style: "two", body: `${windowHead(`<span>${escapeText(current().name)}</span> · ${due.tile.name} 도착`)}
@@ -1368,7 +1375,7 @@ function tollWindow(due) {
     <div class="col">
       <div>${balanceLines(due.amount)}</div>
       ${heldOffer()}${button(due.amount ? `${short(due.amount)} 내기` : "0원 확인", "pay", "", heldAction(acting()) ? "even" : "primary")}
-      ${button(`${due.tile.name} 증서 보기`, "deed", due.tile.id)}</div>` };
+      ${button(`${due.tile.name} 증서 보기`, "deed", due.tile.id)}${takeoverLimit(due.tile)}</div>` };
 }
 
 function payWindow(due) {

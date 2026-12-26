@@ -204,6 +204,7 @@ label:has(input:is([type=checkbox],[type=radio]):focus){position:relative;z-inde
 .receipt--toll,.receipt--strike{background:#ffe3d3;color:#8a2c12}.receipt--guard{background:#d6eef0;color:#0f4c55}
 .bill{border-top:2px solid var(--ink);font-size:calc(var(--h)*1.85);font-weight:700}
 .bill div{display:flex;justify-content:space-between;gap:1em;padding:.3em 0;border-bottom:1px dashed #c8b88e;font-variant-numeric:tabular-nums}
+.window .takeover-limit{color:#8a2c12;text-align:center;font-size:calc(var(--h)*1.7)}
 .bill .times{color:#9a3b12}.bill .off{color:#1a7455}
 .bill .sum{border-bottom:0;border-top:2px solid var(--ink);font-size:calc(var(--h)*2.5);font-weight:950}
 
