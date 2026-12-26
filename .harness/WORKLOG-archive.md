@@ -1,5 +1,11 @@
 # 작업 인계 보관 기록
 
+### 2026-12-21 · Codex · 보드 아트 및 색상 반영
+
+- 완료: `assets/board-town.webp`를 내장 ImageGen으로 생성하고 보드 중앙과 모서리 칸에 적용했다. 도시 색상 그룹과 시각 표현을 연결했다.
+- 검증: 일반도시 18곳·8개 색상 그룹의 구성과 색 대비, 이미지 형식, 소유 표시와 주요 게임 흐름을 확인했다. 로컬 브라우저 화면 확인은 남아 있다.
+- 이미지 프롬프트: `Asset type: square board-center illustration for an original Korean family property tabletop game. Create a premium hand-painted isometric miniature city diorama with a winding ivory board-game road connecting colorful neighborhoods and a turquoise bay. The small-scale buildings are saturated jade, ultramarine, coral, lime, golden orange, and lavender, with 3D sculpted resin depth, warm tabletop lighting, botanical details, and expressive shadows. Concentrate scenery across the lower 65 percent and around the side edges. Keep the upper center dark deep teal and visually calm for a live Korean title overlay. Distinct original architecture, an editorial collectible board-game aesthetic, edge-to-edge artwork. No text, letters, numbers, logos, borders, property tiles, labels, UI, trademarks, or recreations of any existing game. Square 1:1.`
+
 ### 2026-12-21 · Codex · 한바퀴 로컬 구현
 
 - 완료: 개인전 2~4인과 4인 2:2 팀전, 직접 입력·이동·구매, 금액 정산, 카드, 증서 편집, 특수 칸, 파산과 독점 승리를 구현했다.

@@ -1,5 +1,11 @@
 # 작업 인계 기록
 
+### 2026-12-26 · Claude Code · 무인도 차례 창
+
+- 완료: 무인도 창을 섬 그림, 세 번의 기회 표시, 목표 문구, 결과를 적은 버튼으로 다시 구성했다. 이어서 쉬기 버튼을 없앴다. 굴리는 중, 성공과 실패, 도착과 차례 마침에도 같은 그림을 쓰고 성공음과 실패음을 넣었다. 쉬기 말고는 규칙을 바꾸지 않았다.
+- 검증: 로컬 브라우저 1366×768에서 기회 3·2·1번, 실패, 더블 탈출, 보석금, 잔액 부족, 쉬기, 탈출 카드, 긴 팀 이름을 확인했다. 보관 카드와 마지막 바퀴 안내가 함께 나오는 가장 긴 창도 잘리지 않았다. 팀전과 개인전 자동 진행 150단계씩에서 오류가 없었다. 1920×1080은 높이를 줄이기 전 화면만 보았다. 소리는 불리는 것만 확인했다. 쉬기를 없앤 뒤 버튼 구성, 세 번 실패 후 풀려남, 보석금, 자동 진행을 다시 확인했다.
+- 미해결 및 다음 단계: 사용자가 실제로 해 보며 의견을 준다.
+
 ### 2026-12-26 · Claude Code · 기본 버튼의 파란 테두리 제거
 
 - 완료: 기본 버튼이 있는 창은 테두리 없이 시작하게 했다. 인수하지 않기와 닫기처럼 노란색이 아닌 기본 버튼의 `Space` 표시를 진하게 했다. 규칙 창과 규칙 문서를 맞췄다.
@@ -167,9 +173,3 @@
 - 완료: 실물 증서 기준의 가격과 저장 게임 업데이트를 구현했다. 게임판 사방의 플레이어 자리, 도시 이벤트 배지, 짙은 테이블 테마와 좁은 화면 레이아웃을 추가했다.
 - 검증: 작성 세션에서 ui-publisher 지침으로 시각 위계와 반응형 코드를 검토했다. Node에서 증서 금액, 저장 이전, 팀별 자리, 복수 이벤트와 정산, 기존 주사위 흐름을 확인했다.
 - 미해결: 브라우저 360px·1280px 렌더링은 로컬 파일 제한으로 확인하지 못했다. 시드니 땅 매각비는 사진이 잘려 4만 마블을 적용했다. → CONTEXT 반영
-
-### 2026-12-21 · Codex · 보드 아트 및 색상 반영
-
-- 완료: `assets/board-town.webp`를 내장 ImageGen으로 생성하고 보드 중앙과 모서리 칸에 적용했다. 도시 색상 그룹과 시각 표현을 연결했다.
-- 검증: 일반도시 18곳·8개 색상 그룹의 구성과 색 대비, 이미지 형식, 소유 표시와 주요 게임 흐름을 확인했다. 로컬 브라우저 화면 확인은 남아 있다.
-- 이미지 프롬프트: `Asset type: square board-center illustration for an original Korean family property tabletop game. Create a premium hand-painted isometric miniature city diorama with a winding ivory board-game road connecting colorful neighborhoods and a turquoise bay. The small-scale buildings are saturated jade, ultramarine, coral, lime, golden orange, and lavender, with 3D sculpted resin depth, warm tabletop lighting, botanical details, and expressive shadows. Concentrate scenery across the lower 65 percent and around the side edges. Keep the upper center dark deep teal and visually calm for a live Korean title overlay. Distinct original architecture, an editorial collectible board-game aesthetic, edge-to-edge artwork. No text, letters, numbers, logos, borders, property tiles, labels, UI, trademarks, or recreations of any existing game. Square 1:1.`

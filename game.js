@@ -169,8 +169,8 @@ function escapeText(value) {
   })[character]);
 }
 
-function button(label, action, value = "", style = "", disabled = false) {
-  return `<button type="button" class="button ${style}" data-action="${action}" data-value="${value}" ${disabled ? "disabled" : ""}>${escapeText(label)}</button>`;
+function button(label, action, value = "", style = "", disabled = false, note = "") {
+  return `<button type="button" class="button ${style}" data-action="${action}" data-value="${value}" ${disabled ? "disabled" : ""}>${escapeText(label)}${note ? `<small>${note}</small>` : ""}</button>`;
 }
 
 // 스페이스바가 누를 기본 버튼.
@@ -534,7 +534,7 @@ function manualMove(id) {
   session.target = null;
   if (source === "travel") pawn.travel = false;
   if (source === "jail") {
-    pawn.jail = 3;
+    pawn.jail = JAIL_TURNS;
     session.extra = false;
     finishArrival();
     return;
@@ -586,7 +586,7 @@ function arrive() {
     return;
   }
   if (tile.kind === "prison") {
-    current().jail = 3;
+    current().jail = JAIL_TURNS;
     session.extra = false;
     finishArrival();
   }
@@ -1330,11 +1330,45 @@ function diceFaces(faces) {
   }).join("");
 }
 
+const JAIL_TURNS = 3;
+const ISLAND = `<svg viewBox="0 0 200 130" aria-hidden="true">
+  <circle cx="166" cy="26" r="15" fill="#ffe9a8"/>
+  <path d="M0 96q12-7 25 0t25 0 25 0 25 0 25 0 25 0 25 0 25 0v34H0z" fill="#2b9aa8"/>
+  <path d="M28 108q14-34 72-34t72 34q-14 13-72 13t-72-13z" fill="#e9c988"/><path d="M42 100q18-24 58-24t58 24q-20-12-58-12t-58 12z" fill="#f8e2ab"/>
+  <path d="M143 90q-9-28 4-54l5 2q-11 24-1 52z" fill="#8a5a32"/>
+  <g fill="#2f9e57"><path d="M149 38q-26-16-40 5 20-8 40-5z"/><path d="M149 38q26-16 40 5-20-8-40-5z"/><path d="M149 38q-22 2-26 25 10-18 26-25z"/><path d="M149 38q22 2 26 25-10-18-26-25z"/><path d="M149 38q-10-22 6-31 0 18-6 31z"/></g>
+  <circle cx="145" cy="42" r="4" fill="#7a4a26"/><circle cx="153" cy="43" r="4" fill="#7a4a26"/>
+  <path class="wave" d="M-25 118q12-7 25 0t25 0 25 0 25 0 25 0 25 0 25 0 25 0 25 0 25 0v14H-25z" fill="#1c7f92"/></svg>`;
+
+// 무인도에 갇힌 말과 세 번의 기회를 그림으로 보여 준다. 지난 차례는 ✕, 이번 차례는 노란 원이다.
+function jailScene(title, note, left, trying = false) {
+  const player = playerIndex();
+  const pawn = session.players[player];
+  const past = JAIL_TURNS - left;
+  const steps = Array.from({ length: JAIL_TURNS }, (_, index) => {
+    const state = index < past ? "past" : trying && index === past ? "now" : "";
+    return `<li class="${state}"><i>${state === "past" ? "✕" : index + 1}</i>${state === "now" ? "지금" : `${index + 1}번째`}</li>`;
+  }).join("");
+  return `<div class="jail-scene"><div><small>${session.team ? `${escapeText(seat(pawn.account).name)} · ` : ""}${escapeText(pawn.name)} · ${lapLabel(player)}</small><h2>${title}</h2><p>${note}</p>
+    <ol>${steps}<li class="${left ? "" : "now"}"><i>⚑</i>자동 탈출</li></ol></div>
+    <div class="island">${ISLAND}${pawnIcon(player)}</div></div>`;
+}
+
+const chancesLeft = left => left === 1 ? "이번이 <b>마지막 기회</b>예요" : `탈출 기회가 <b>${left}번</b> 남았어요`;
+
 function motionWindow() {
   if (diceMotion.position !== null) {
     return { style: "moving", body: `${diceFaces(session.lastRoll)}<span>${diceMotion.distance ? `${diceMotion.step} / ${diceMotion.distance}칸` : "무인도로 이동"}</span>` };
   }
   const name = escapeText(current().name);
+  if (diceMotion.jail) {
+    const escaped = diceMotion.eyes[0] === diceMotion.eyes[1];
+    const rolling = diceMotion.rolling;
+    const title = rolling ? "더블 나와라!" : escaped ? "탈출 성공!" : "더블이 아니에요";
+    return { style: "plain jail", body: `${jailScene(title, rolling ? chancesLeft(diceMotion.jail) : escaped ? "나온 눈만큼 섬을 떠나요" : "이번에는 나가지 못했어요", diceMotion.jail, true)}
+      <div class="jail-roll"><div class="dice ${rolling ? "dice--rolling" : ""}" aria-hidden="true">${diceFaces(diceMotion.eyes)}</div>
+      <p role="status">${rolling ? "두 주사위가<br><b>같으면 탈출!</b>" : `${diceMotion.eyes.join(" + ")}<br><b>${escaped ? "더블!" : "탈출 실패"}</b>`}</p></div>` };
+  }
   if (diceMotion.rolling) {
     return { style: "plain", body: `${windowHead(`${name} 차례예요`)}<div class="dice dice--rolling" aria-hidden="true">${diceFaces(diceMotion.eyes)}</div><p class="dice-total" role="status">주사위가 굴러가고 있어요</p>` };
   }
@@ -1345,11 +1379,15 @@ function motionWindow() {
 
 function rollWindow() {
   const pawn = current();
-  const jail = pawn.jail ? `<div class="action-grid">${button("이번 차례 쉬기", "wait")}${button("보석금 20만 내기", "bail", "", "", funds() < TAX)}
-    </div>` : "";
+  if (pawn.jail) {
+    const poor = funds() < TAX;
+    return { style: "plain jail", body: `${jailScene("무인도에 갇혔어요!", chancesLeft(pawn.jail), pawn.jail, true)}
+      <div class="jail-roll"><div class="dice" aria-hidden="true">${diceFaces(null)}</div><p>두 주사위가<br><b>같으면 탈출!</b></p></div>
+      ${heldOffer()}${button("주사위 굴려 탈출하기", "throwDice", "", "primary")}
+      <div class="action-grid">${button(`보석금 ${short(TAX)} 내기`, "bail", "", "", poor, poor ? "잔액이 부족해요" : "바로 풀려나 주사위를 굴려요")}</div>` };
+  }
   return { style: "plain", body: `${windowHead(`${escapeText(pawn.name)} 차례예요`)}
-    ${pawn.jail ? `<p>무인도에 있어요. 더블이 나오면 탈출합니다. 남은 대기 ${pawn.jail}번</p>` : ""}
-    <div class="dice" aria-hidden="true">${diceFaces(null)}</div>${heldOffer()}${button("주사위 굴리기", "throwDice", "", "primary")}${jail}` };
+    <div class="dice" aria-hidden="true">${diceFaces(null)}</div>${heldOffer()}${button("주사위 굴리기", "throwDice", "", "primary")}` };
 }
 
 function buyWindow(tile) {
@@ -1545,7 +1583,13 @@ function turnWindow(due) {
     return { style: "plain winner", body: `<p>${session.timeExpired ? "제한 시간이 끝났어요" : "게임이 끝났어요"}</p>
       ${heading}${wealth ? standingsTable() : ""}${button("새 게임 하기", "askReset", "", "primary")}` };
   }
-  return { style: "plain", body: `${windowHead(session.extra ? "더블! 한 번 더 굴릴 수 있어요" : "차례를 마쳤어요")}
+  // 주사위 전에 풀려난 말은 이 칸을 떠나므로, 여기서 마친 말은 갇혀 있거나 세 번을 모두 보낸 말이다.
+  const { jail } = current();
+  const stranded = tiles[current().pos].kind === "prison" && seat(acting()).alive;
+  const head = !stranded ? windowHead(session.extra ? "더블! 한 번 더 굴릴 수 있어요" : "차례를 마쳤어요")
+    : jailScene(jail === JAIL_TURNS ? "무인도에 도착했어요!" : jail ? "아직 무인도예요" : "이제 풀려나요!",
+      jail === 1 ? "다음 차례가 <b>마지막 기회</b>예요" : jail ? `다음 차례부터 탈출 기회가 <b>${jail}번</b> 있어요` : "다음 차례에는 평소처럼 굴려요", jail);
+  return { style: stranded ? "plain jail" : "plain", body: `${head}
     ${session.extra ? button("한 번 더 굴리기", "throwDice", "", "primary") : ""}${button(isFinalTurn() ? "결과 보기" : "다음 사람에게 넘기기", "next", "", session.extra ? "" : "primary")}` };
 }
 
@@ -2119,7 +2163,7 @@ async function throwDice(eyes = randomDice()) {
   if (!canThrowDice()) return;
   const before = structuredClone(session);
   const reducedMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
-  diceMotion = { rolling: true, eyes, player: playerIndex(), position: null, step: 0 };
+  diceMotion = { rolling: true, eyes, player: playerIndex(), position: null, step: 0, jail: current().jail };
   message = "";
   actionFeedback = null;
   buildDraft = [];
@@ -2131,6 +2175,7 @@ async function throwDice(eyes = randomDice()) {
     roll(eyes);
     diceMotion.rolling = false;
     render();
+    if (diceMotion.jail) playSound(eyes[0] === eyes[1] ? "success" : "failure");
     await waitForAnimation(DICE_REST);
     if (session.phase === "move") {
       const destination = session.target;
@@ -2178,7 +2223,6 @@ const actions = {
   useFortune: activateHeld,
   move: manualMove,
   travelMove: () => manualMove(selectCity().id),
-  wait: () => { current().jail--; finishArrival(); },
   bail: () => { change("무인도 보석금", acting(), null, TAX); current().jail = 0; },
   escape: () => { useHeld("escape"); current().jail = 0; },
   salary: () => salary(false),

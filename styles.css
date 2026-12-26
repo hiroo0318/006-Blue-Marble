@@ -215,6 +215,29 @@ label:has(input:is([type=checkbox],[type=radio]):focus){position:relative;z-inde
 
 /* 주사위와 동전 */
 .dice{display:flex;gap:calc(var(--h)*3.4);justify-content:center;margin:calc(var(--h)*1.4) 0 calc(var(--h)*1.8)}
+/* 무인도에 갇힌 차례 */
+.window--jail{width:66%}
+.jail-scene{display:grid;grid-template-columns:1fr calc(var(--h)*19);align-items:center;gap:calc(var(--h)*1);padding:calc(var(--h)*1.1) calc(var(--h)*1) calc(var(--h)*1.1) calc(var(--h)*1.8);border-radius:calc(var(--h)*1);overflow:hidden;background:linear-gradient(#123a5c,#1c6f86);color:#fff;text-align:left}
+.jail-scene small{color:#cfe6ee;font-size:calc(var(--h)*1.5);font-weight:750}
+.jail-scene h2{font-size:calc(var(--h)*3.3);line-height:1.2;white-space:nowrap}
+.window .jail-scene p{color:#e4f3f7;font-size:calc(var(--h)*1.8);font-weight:750}.jail-scene p b{color:#ffe08a;font-size:1.15em}
+.jail-scene ol{display:flex;margin:calc(var(--h)*.8) 0 0;padding:0;list-style:none}
+.jail-scene li{position:relative;flex:1;color:#cfe6ee;font-size:calc(var(--h)*1.35);font-weight:800;text-align:center;white-space:nowrap}
+.jail-scene li+li::before{content:"";position:absolute;top:calc(var(--h)*1.4);right:calc(50% + var(--h)*1.6);left:calc(-50% + var(--h)*1.6);border-top:2px dashed #9cc7d3}
+.jail-scene li i{display:grid;place-items:center;width:calc(var(--h)*2.8);height:calc(var(--h)*2.8);margin:0 auto .2em;border:2px solid #9cc7d3;border-radius:50%;color:#fff;font-size:calc(var(--h)*1.5);font-style:normal;font-weight:900;line-height:1}
+.jail-scene li.past i{border-color:#e98a74;background:#a83622}
+.jail-scene li.now{color:#ffe08a}.jail-scene li.now i{border-color:#fff;background:#ffd23e;color:#3b2800;box-shadow:0 0 0 calc(var(--h)*.35) #ffd23e66}
+.island{position:relative;align-self:end;margin:0 calc(var(--h)*-1) calc(var(--h)*-1.1) 0}.island svg{display:block;width:100%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 22%);mask-image:linear-gradient(90deg,transparent,#000 22%)}
+.island .face{position:absolute;left:39%;bottom:26%;width:calc(var(--h)*5.4);height:calc(var(--h)*5.4);transform:translateX(-50%)}
+.wave{animation:wave 2.6s ease-in-out infinite alternate}
+@keyframes wave{to{transform:translateX(20px)}}
+.jail-roll{display:flex;align-items:center;justify-content:center;gap:calc(var(--h)*4)}
+.jail-roll .dice{margin:calc(var(--h)*.9) 0 calc(var(--h)*1.6)}
+.window .jail-roll p{min-width:6.5em;color:#3f5a67;font-size:calc(var(--h)*1.9);font-weight:800;line-height:1.3;text-align:left}.jail-roll p b{color:#9a3b12;font-size:1.3em}
+/* 보관 카드가 함께 나오면 창이 길어지므로 주사위와 간격을 줄인다 */
+.window--jail:has(.card-offer){gap:calc(var(--h)*.7);padding-block:calc(var(--h)*1)}
+.window--jail:has(.card-offer) .dice{margin:calc(var(--h)*.4) 0 calc(var(--h)*.9)}
+.window--jail .action-grid .button{flex:1 1 0}.action-grid .button small{display:block;color:#4a5a63;font-size:.72em;font-weight:750}
 .die{--d:calc(var(--h)*7.4);--roll-time:1000ms;position:relative;flex:none;width:var(--d);height:var(--d);perspective:calc(var(--d)*7)}
 .die::before{content:"";position:absolute;left:2%;right:-8%;bottom:-19%;height:26%;border-radius:50%;background:#3c26064d;filter:blur(calc(var(--d)*.05))}
 .cube{position:absolute;inset:0;transform-style:preserve-3d;transform:rotateX(-20deg) rotateY(-24deg) rotateX(var(--x)) rotateY(var(--y))}
@@ -229,6 +252,7 @@ label:has(input:is([type=checkbox],[type=radio]):focus){position:relative;z-inde
 .side.side--front{background:#fff}
 .side i{width:72%;height:72%;border-radius:50%;background:radial-gradient(circle at 35% 30%,#d4574a,#a52b20 70%)}
 .side b{grid-area:1/1/4/4;font-size:calc(var(--d)*.46)}
+.window--jail:has(.card-offer) .die{--d:calc(var(--h)*4.8)}
 .window--moving .die{--d:calc(var(--h)*3.6);margin-right:calc(var(--h)*.6)}
 .window .dice-total{height:calc(var(--h)*4.4);font-size:calc(var(--h)*2.6);line-height:calc(var(--h)*4.4)}.dice-total b{color:#9a3b12;font-size:1.3em}
 .dice--rolling .cube{animation:die-spin var(--roll-time) cubic-bezier(.2,.62,.35,1) both,die-bounce var(--roll-time) linear both}
@@ -410,5 +434,5 @@ dialog .history li{display:flex;justify-content:space-between;gap:10px;margin:0;
 
 @media(prefers-reduced-motion:reduce){
   #action-effects{display:none}
-  .window--arrive,.card-offer,.held--ready,.dice--rolling .cube,.dice--rolling .die::before,.coin--flipping,.tile--feedback::after,.drop .miniature,.drop::before,.drop--landmark::after,.delta,.pawns .face--turn{animation:none}
+  .window--arrive,.wave,.card-offer,.held--ready,.dice--rolling .cube,.dice--rolling .die::before,.coin--flipping,.tile--feedback::after,.drop .miniature,.drop::before,.drop--landmark::after,.delta,.pawns .face--turn{animation:none}
 }
