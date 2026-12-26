@@ -330,26 +330,30 @@ h1,h2,h3,p{margin:0}
 .window--jail .action-grid .button{flex:1 1 0}.action-grid .button small{display:block;color:#4a5a63;font-size:.72em;font-weight:750}
 .die{--d:calc(var(--h)*7.4);--roll-time:1000ms;position:relative;flex:none;width:var(--d);height:var(--d);perspective:calc(var(--d)*7)}
 .die::before{content:"";position:absolute;left:2%;right:-8%;bottom:-19%;height:26%;border-radius:50%;background:#3c26064d;filter:blur(calc(var(--d)*.05))}
-.cube{position:absolute;inset:0;transform-style:preserve-3d;transform:rotateX(-20deg) rotateY(-24deg) rotateX(var(--x)) rotateY(var(--y))}
-.side{position:absolute;inset:0;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);place-items:center;padding:12%;border-radius:13%;color:#a08f68;box-shadow:inset 0 0 calc(var(--d)*.07) #a88f5a66}
+/* 위에서 내려다보아 윗면이 나온 눈으로 읽힌다 */
+.cube{--tilt:-58deg;position:absolute;inset:0;scale:.92;transform-style:preserve-3d;transform:rotateX(var(--tilt)) rotateY(var(--yaw)) rotateX(var(--x)) rotateY(var(--y))}
+.side{position:absolute;inset:0;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);place-items:center;padding:11%;border-radius:15%;color:#a08f68;background:#d3c195;box-shadow:inset 0 0 calc(var(--d)*.07) #8f763f66;transform-style:preserve-3d}
+/* 둥근 모서리 틈으로 안이 비치지 않게 속을 채운다 */
+.side::before{content:"";position:absolute;inset:3.5%;border-radius:9%;background:#cdbb8e;transform:translateZ(calc(var(--d)*-.035))}
 .side--1{transform:translateZ(calc(var(--d)/2))}
 .side--6{transform:rotateY(180deg) translateZ(calc(var(--d)/2))}
 .side--2{transform:rotateX(90deg) translateZ(calc(var(--d)/2))}
 .side--5{transform:rotateX(-90deg) translateZ(calc(var(--d)/2))}
 .side--3{transform:rotateY(90deg) translateZ(calc(var(--d)/2))}
 .side--4{transform:rotateY(-90deg) translateZ(calc(var(--d)/2))}
-.side--1,.side--6{background:#f3ead4}.side--2,.side--5{background:#ece0c4}.side--3,.side--4{background:#dfd0ac}
-.side.side--front{background:#fff}
-.side i{width:72%;height:72%;border-radius:50%;background:radial-gradient(circle at 35% 30%,#d4574a,#a52b20 70%)}
-.side b{grid-area:1/1/4/4;font-size:calc(var(--d)*.46)}
+.side--near{background:#e9dcb9}
+.side--up{background:#fff;box-shadow:inset 0 0 calc(var(--d)*.05) #c9b98a80}.side--up b{color:#8a7443}
+.side:not(.side--up) :is(i,b){opacity:.45}
+.side i{width:80%;height:80%;border-radius:50%;background:radial-gradient(circle at 35% 30%,#d4574a,#a52b20 70%)}
+.side b{grid-area:1/1/4/4;font-size:calc(var(--d)*.6)}
 .window--jail:has(.card-offer) .die{--d:calc(var(--h)*4.8)}
 .window--moving .die{--d:calc(var(--h)*3.6);margin-right:calc(var(--h)*.6)}
 .window .dice-total{height:calc(var(--h)*4.4);font-size:calc(var(--h)*2.6);line-height:calc(var(--h)*4.4)}.dice-total b{color:#9a3b12;font-size:1.3em}
 .dice--rolling .cube{animation:die-spin var(--roll-time) cubic-bezier(.2,.62,.35,1) both,die-bounce var(--roll-time) linear both}
 .dice--rolling .die::before{animation:die-shadow var(--roll-time) linear both}
-.die--1{--spin-x:-720deg;--spin-y:-360deg;--from:-70%}
-.die--2{--spin-x:-540deg;--spin-y:540deg;--from:70%}
-@keyframes die-spin{0%{transform:rotateX(calc(-20deg + var(--spin-x))) rotateY(calc(-24deg + var(--spin-y))) rotateX(var(--x)) rotateY(var(--y))}100%{transform:rotateX(-20deg) rotateY(-24deg) rotateX(var(--x)) rotateY(var(--y))}}
+.die--1{--yaw:-17deg;--spin-x:-720deg;--spin-y:-360deg;--from:-70%}
+.die--2{--yaw:13deg;--spin-x:-540deg;--spin-y:540deg;--from:70%}
+@keyframes die-spin{0%{transform:rotateX(calc(var(--tilt) + var(--spin-x))) rotateY(calc(var(--yaw) + var(--spin-y))) rotateX(var(--x)) rotateY(var(--y))}100%{transform:rotateX(var(--tilt)) rotateY(var(--yaw)) rotateX(var(--x)) rotateY(var(--y))}}
 @keyframes die-bounce{0%{translate:var(--from) -20%;animation-timing-function:ease-out}18%{translate:calc(var(--from)*.7) -62%;animation-timing-function:ease-in}42%{translate:calc(var(--from)*.32) 0;animation-timing-function:ease-out}58%{translate:calc(var(--from)*.14) -28%;animation-timing-function:ease-in}75%{translate:calc(var(--from)*.03) 0;animation-timing-function:ease-out}84%{translate:0 -8%;animation-timing-function:ease-in}93%,100%{translate:0 0}}
 @keyframes die-shadow{0%{translate:var(--from) 0;opacity:.5}18%{translate:calc(var(--from)*.7) 0;scale:.65;opacity:.3}42%{translate:calc(var(--from)*.32) 0;scale:1;opacity:1}58%{translate:calc(var(--from)*.14) 0;scale:.8;opacity:.55}75%{translate:calc(var(--from)*.03) 0;scale:1;opacity:1}100%{translate:0 0}}
 .coins{display:flex;justify-content:center;gap:calc(var(--h)*3);perspective:calc(var(--h)*60)}

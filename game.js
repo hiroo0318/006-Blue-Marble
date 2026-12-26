@@ -1855,15 +1855,17 @@ function pickWindow(title, hint, confirm, extra = "") {
     <div class="confirm"><p>${hint}</p>${confirm}</div>` };
 }
 
-// 마주 보는 면의 합이 7인 정육면체에서 해당 눈을 정면으로 돌리는 각도 [가로축, 세로축].
-const DIE_TURNS = { 1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180] };
+// 마주 보는 면의 합이 7인 정육면체에서 해당 눈을 윗면으로 돌리는 각도 [가로축, 세로축].
+const DIE_TURNS = { 1: [90, 0], 2: [0, 0], 3: [90, -90], 4: [90, 90], 5: [180, 0], 6: [90, 180] };
 
 function diceFaces(faces) {
   const pips = side => DICE_PIPS[side].map(pip => `<i style="grid-area:${Math.ceil(pip / 3)}/${(pip - 1) % 3 + 1}"></i>`).join("");
   return (faces ?? [null, null]).map((face, index) => {
-    const [x, y] = DIE_TURNS[face ?? 1];
+    const up = face ?? 1;
+    const near = { 2: 1, 5: 6 }[up] ?? 5; // 윗면 아래로 보이는 앞면
+    const [x, y] = DIE_TURNS[up];
     const sides = [1, 2, 3, 4, 5, 6].map(side =>
-      `<span class="side side--${side}${side === (face ?? 1) ? " side--front" : ""}">${face ? pips(side) : "<b>?</b>"}</span>`).join("");
+      `<span class="side side--${side}${side === up ? " side--up" : [near, 7 - near].includes(side) ? " side--near" : ""}">${face ? pips(side) : "<b>?</b>"}</span>`).join("");
     return `<span class="die die--${index + 1}"><span class="cube" style="--x:${x}deg;--y:${y}deg">${sides}</span></span>`;
   }).join("");
 }
