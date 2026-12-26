@@ -32,14 +32,19 @@
           <aside id="seat-bottom" class="seat seat--bottom" aria-label="아래쪽 플레이어"></aside>
         </div>
       </div>
-      <div class="board-note" aria-label="게임판 범례">
-        <span class="pawn-legend"><span id="pawn-legend" aria-hidden="true"></span> 플레이어 말</span>
-        <span><b>✦</b> 축제 도시</span>
-        <span><b>↻</b> 시계 방향 이동</span>
-      </div>
-      <div class="building-legend" id="building-legend" aria-label="건물 범례"></div>
     </section>
-    <aside id="sidebar" class="sidebar" aria-label="게임 진행"></aside>
+    <aside class="sidebar" aria-label="게임 진행">
+      <div id="sidebar"></div>
+      <section class="panel board-legend" aria-labelledby="legend-title">
+        <h3 id="legend-title">게임판 범례</h3>
+        <div class="board-note">
+          <span class="pawn-legend"><span id="pawn-legend" aria-hidden="true"></span> 플레이어 말</span>
+          <span><b>✦</b> 축제 도시</span>
+          <span><b>↻</b> 시계 방향 이동</span>
+        </div>
+        <div class="building-legend" id="building-legend" aria-label="건물 범례"></div>
+      </section>
+    </aside>
   </main>
   <div id="action-effects" aria-hidden="true"></div>
   <dialog id="detail-dialog"><div id="detail-content"></div></dialog>

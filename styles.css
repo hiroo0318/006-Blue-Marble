@@ -139,9 +139,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .center-symbol{font-family:Georgia,serif;font-size:clamp(13px,2.7vw,33px);line-height:1;color:#f2c977}
 .center h2{font-size:clamp(24px,6.5vw,86px);letter-spacing:-.08em;line-height:1.06;margin:2px 0 6px;font-weight:950;text-shadow:0 3px #153833,0 4px 16px #12342d}
 .center p{margin:0;color:#fff1c8;letter-spacing:.13em;font-size:clamp(7px,1.1vw,14px);font-weight:750}
-.board-note{justify-content:center;gap:18px;margin-top:16px}
+.board-note{flex-wrap:wrap;gap:6px 14px}
+.board-note .pawn-legend{width:100%;gap:9px}
 .board-note b{color:#f4cf8f;margin-right:2px}
-.building-legend{display:flex;justify-content:center;flex-wrap:wrap;gap:3px 10px;margin-top:7px;color:#f5e9cd;font-size:11px;font-weight:800;--piece-color:#427261}
+.building-legend{display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:10px;padding-top:9px;border-top:1px solid var(--line);color:#f5e9cd;font-size:12px;font-weight:800;--piece-color:#427261}
 .building-legend > span,.deed-item{display:inline-flex;align-items:center;gap:5px}
 .miniature-well{display:inline-grid;place-items:center;align-self:center;background:#f5e7c5;border:1px solid #bb9f70;border-radius:4px;line-height:1}
 .building-legend .miniature-well{width:25px;height:24px}
@@ -205,7 +206,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .miniature--parasol b{left:.06em;bottom:.48em;width:.81em;height:.35em;border-radius:50% 50% 10% 10%;background:repeating-linear-gradient(65deg,var(--piece-color) 0 .15em,var(--light) .16em .27em);clip-path:none}
 .sidebar{display:grid;gap:12px;min-width:0;position:sticky;top:12px}
 .panel{background:var(--paper);border:1px solid var(--line);padding:17px;border-radius:9px;box-shadow:var(--shadow);min-width:0}
-.sidebar>.panel:first-child{border-top:3px solid #d1ac68}
+#sidebar{display:contents}
+#sidebar>.panel:first-child{border-top:3px solid #d1ac68}
+.board-legend{grid-column:1/-1}
 .panel h2,.panel h3{margin:0 0 8px;line-height:1.25;letter-spacing:-.035em}
 .panel h2{font-size:25px;color:#fff3d9}
 .panel h3{font-size:17px}
@@ -272,7 +275,6 @@ dialog h2{margin:0}.dialog-head{display:flex;justify-content:space-between;align
   .seat--top,.seat--bottom{width:100%}
   .seat-card{padding:6px 7px}
   .table-scroll{padding-inline:3px}
-  .board-note{flex-wrap:wrap}
   .action-grid .button{min-height:44px}
   .deed-item .miniature{display:none}
 }
@@ -380,11 +382,33 @@ dialog h2{margin:0}.dialog-head{display:flex;justify-content:space-between;align
 .arrival-scene small{font-size:11px;font-weight:850;color:#ffe3a5}
 .arrival-scene h3{font-size:22px;margin:3px 0;color:#fff0d1}
 .arrival-scene p{margin:3px 0 0;color:#f0e5cd}
+.toll-notice{display:grid;gap:7px;margin:8px 0;padding:8px 10px;border:1px solid #e0ad7d;border-inline-end:4px solid color-mix(in srgb,var(--toll-owner) 58%,#ffe9ba);border-radius:8px;background:#302622;color:#fff4da;text-align:left}
+.toll-notice-heading{display:flex;align-items:center;justify-content:space-between;gap:5px;line-height:1.1}
+.toll-notice-heading strong{font-size:clamp(12px,1.3vw,19px);overflow-wrap:anywhere}
+.toll-notice-heading span{font-size:10px;font-weight:800;color:#ffd3a4;text-align:right}
+.toll-route{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:stretch;gap:5px}
+.toll-route>div{display:flex;align-items:center;gap:5px;min-width:0;padding:4px 5px;border-radius:5px;background:#47342a;line-height:1.15}
+.toll-route>div:last-child{background:color-mix(in srgb,var(--toll-owner) 51%,#101f29)}
+.toll-route .pawn{font-size:clamp(20px,2.35vw,34px)}
+.toll-route small,.toll-route strong{display:block}
+.toll-route small{font-size:9px;color:#ffebce}
+.toll-route strong{font-size:clamp(10px,1.15vw,15px);overflow-wrap:anywhere}
+.toll-route-arrow{align-self:center;color:#ffdda6;font-size:18px;font-weight:900}
+.toll-notice-amount{justify-self:end;font-size:clamp(14px,1.7vw,23px);line-height:1.05;font-variant-numeric:tabular-nums}
+.toll-notice--board{position:absolute;z-index:2;bottom:6%;left:50%;transform:translateX(-50%);width:min(92%,320px);margin:0;box-shadow:0 6px 22px #091c21b0}
+.center--toll .board-action{top:36%}
+.tile.tile--toll-due{outline-color:color-mix(in srgb,var(--piece-color) 57%,#fff7cb);box-shadow:0 0 0 2px var(--piece-color),0 0 14px 3px color-mix(in srgb,var(--piece-color) 70%,#fff1b8)}
+.tile--toll-due .tile-turn-light{background:linear-gradient(155deg,transparent 25%,color-mix(in srgb,var(--piece-color) 66%,transparent));box-shadow:inset 0 0 10px var(--piece-color)}
+.tile-owner-tag{position:absolute;z-index:2;inset:2px 2px auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:3px;background:color-mix(in srgb,var(--piece-color) 73%,#162633);color:#fff9e8;font-size:clamp(7px,1vw,11px);line-height:1.18;padding:1px 2px;font-weight:850}
+.seat-card--toll-owner{border-color:color-mix(in srgb,var(--piece-color) 55%,#fff2bd);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--piece-color) 55%,#fff2bd),0 0 12px color-mix(in srgb,var(--piece-color) 57%,transparent)}
+.seat-heading .seat-toll-owner{background:color-mix(in srgb,var(--piece-color) 61%,#152738);color:#fff5d8}
+.seat-card .deed-card--toll{outline:2px solid color-mix(in srgb,var(--piece-color) 66%,#fff0c4);outline-offset:-2px}
 .panel .action-confirmation{border:1px solid #648b78;border-radius:5px;margin:9px 0;padding:5px 7px;background:#244d3e;color:#f2edce;font-size:12px;font-weight:750}
 .panel .action-confirmation--strike{background:#572c29;border-color:#ffac87;color:#fff1df}
 .panel .action-confirmation--guard{background:#174c4c;border-color:#8eeedc;color:#e7fff5}
 .action-confirmation small{display:block;font-size:10px;font-weight:600}
 @media(max-width:690px){
+  .toll-notice--board{gap:4px;padding:5px 6px}
   .tile.tile--current,.tile.tile--step,.tile.emphasis{padding-top:7px}
   .tile-locator{font-size:7px;left:1px;top:1px;padding:0 2px}
   .table-status{bottom:6%;min-width:0;padding:4px 7px;gap:5px}
@@ -401,7 +425,7 @@ dialog h2{margin:0}.dialog-head{display:flex;justify-content:space-between;align
 /* Desktop table uses the visible browser height, including both player rails. */
 @media(min-width:1000px) and (min-height:560px){
   .layout{--table-heading-height:38px;--table-heading-gap:5px;--table-surface-top:4px;height:calc(100vh - 65px);height:calc(100dvh - 65px);min-height:0;padding-block:10px 8px;grid-template-columns:minmax(0,1fr) clamp(245px,22vw,320px);align-items:stretch}
-  .tabletop{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;min-height:0}
+  .tabletop{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}
   .table-header{height:var(--table-heading-height);margin-bottom:var(--table-heading-gap)}
   .table-scroll{height:100%;min-height:0;padding:var(--table-surface-top) 5px 9px;display:grid;place-items:start center;container-type:size}
   .player-table{--board-edge:min(100cqw,100cqh);width:var(--board-edge);height:var(--board-edge);min-height:0}
@@ -445,8 +469,6 @@ dialog h2{margin:0}.dialog-head{display:flex;justify-content:space-between;align
     --table-start:calc(var(--table-heading-height) + var(--table-heading-gap) + var(--table-surface-top));
     margin-top:var(--table-start);max-height:calc(100% - var(--table-start));
   }
-  .board-note{margin-top:4px}
-  .building-legend{margin-top:1px}
 }
 @media(min-width:1000px) and (max-height:750px){
   .player-table--seated{--seat-rail:86px}
