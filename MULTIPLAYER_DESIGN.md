@@ -1,6 +1,6 @@
 # 여러 단말로 함께 하기: Supabase 설계
 
-2026-12-26 작성. 표, 함수, 권한은 DB에 만들고 시험했다([SQL](supabase/migrations/), [시험](supabase/tests/bluemarble_rooms.sql)). PC 게임 화면에 연결했고(`assets/online.js`), 휴대폰 화면은 아직 만들지 않았다. 화면은 [PC 시작 화면 시안](design-review-pc-room.html)과 [휴대폰 시안](design-review-mobile.html)을 따른다.
+2026-12-26 작성. 표, 함수, 권한은 DB에 만들고 시험했다([SQL](supabase/migrations/), [시험](supabase/tests/bluemarble_rooms.sql)). PC 게임 화면에 연결했고(`assets/online.js`), 휴대폰 가로 화면을 만들었다(`assets/phone.js`, `assets/phone.css`). 화면은 [PC 시작 화면 시안](design-review-pc-room.html)과 [휴대폰 시안](design-review-mobile.html)을 따른다.
 
 ## 1. 요약
 
@@ -206,7 +206,7 @@ Supabase 연결 파일은 버전을 고정해 `assets/`에 넣는다. Vercel이 
 1. 표, 함수, 권한을 만들고 시험한다. 로그인하지 않은 사람, 목록에 없는 계정, 방 밖의 가족, 차례가 아닌 단말이 모두 막혀야 한다.
 2. PC끼리: 구글 로그인, 방 만들기, 입장, 자리, 차례 진행, 효과 재생.
 3. 끊김, 자리 넘기기, 되돌리기, 끝내기, 제한 시간.
-4. 휴대폰 가로 화면.
+4. 휴대폰 가로 화면. (완료, 실제 휴대폰 확인 전)
 5. 실제 단말 3대로 한 판을 끝까지 한다.
 
 ### 필요한 설정

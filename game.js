@@ -1148,7 +1148,7 @@ function effectAnchor(endpoint, kind) {
 
 const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
 // styles.css의 --h와 같은 값이다.
-const unit = () => Math.max(5.5, Math.min(innerHeight / 100, innerWidth / 176));
+const unit = () => onPhone ? phoneUnit() : Math.max(5.5, Math.min(innerHeight / 100, innerWidth / 176));
 
 function effectPoint(endpoint, kind, margin = 5) {
   const rect = effectAnchor(endpoint, kind)?.getBoundingClientRect();
@@ -1283,7 +1283,7 @@ function startStage(feedback, before, reveal) {
   actionEffects.replaceChildren();
   stage = { animations: [], timers: [], reveal, sound: null };
   board.classList.add("board--staging");
-  const hint = addEffect("stage-hint", "Space 또는 클릭으로 넘기기");
+  const hint = addEffect("stage-hint", onPhone ? "화면을 누르면 넘어가요" : "Space 또는 클릭으로 넘기기");
   const center = board.querySelector(".center").getBoundingClientRect();
   animateEffect(hint, [{ opacity: 0 }, { opacity: .9 }], { duration: 300, delay: 300 });
   hint.style.transform = `translate(${center.left + center.width / 2}px,${center.bottom - unit() * 3}px) translate(-50%,-50%)`;
@@ -1341,7 +1341,7 @@ function countCash(account, from, to, duration) {
     if (stage !== owner) return;
     const part = Math.min(1, (performance.now() - started) / duration);
     const value = part === 1 ? to : Math.round((from + (to - from) * part) / 1000) * 1000;
-    for (const label of labels) label.textContent = number.format(value);
+    for (const label of labels) label.textContent = "short" in label.dataset ? short(value) : number.format(value);
     if (part < 1) requestAnimationFrame(tick);
   };
   tick();
@@ -1697,7 +1697,7 @@ function heldOffer() {
   const { held } = seat(account);
   const effect = action === "boost" ? `월급 ${short(SALARY * 2)} 받기` : action === "escape" ? "무인도에서 바로 나오기"
     : held === "free" ? "통행료 없이 지나가기" : `절반인 ${short(Math.floor(session.debt.amount / 2))}만 내기`;
-  const choose = ["pay", "salary"].includes(session.phase) ? '<p class="choose">화살표나 마우스로 하나를 골라 주세요</p>' : "";
+  const choose = ["pay", "salary"].includes(session.phase) ? `<p class="choose">${onPhone ? "" : "화살표나 마우스로 "}하나를 골라 주세요</p>` : "";
   return `${choose}<button type="button" class="card-offer" data-action="useFortune" data-value="${account}"><i aria-hidden="true">◆</i><span><small>${session.team ? "우리 팀" : "내"} 보관 카드 · ${cards[held][0]}</small>${effect}</span></button>`;
 }
 
@@ -1777,11 +1777,34 @@ function travelCard(tile, pressed) {
     <b>${mark}${tile.name}</b><span class="pick-body">${body}${events ? `<span class="badges">${events}</span>` : ""}</span></button>`;
 }
 
+// 휴대폰의 판에 붙이는 표시: 세계여행은 내 땅, 같은 색 빈 땅, 낼 돈을, 다른 고르기는 지금 통행료를 보여 준다.
+function pickTag(tile) {
+  if (!isProperty(tile)) return "";
+  const { owner } = estate(tile.id);
+  let [kind, text] = ["", owner === null ? "" : short(toll(tile))];
+  if (session.phase === "travel") {
+    const { cities } = DEED_GROUPS.find(({ cities }) => cities.includes(tile));
+    const held = cities.filter(other => estate(other.id).owner === acting()).length;
+    if (owner === null) [kind, text] = ["match", held ? `빈 땅 ${held}/${cities.length}` : ""];
+    else [kind, text] = owner === acting() ? ["mine", session.team ? "팀 땅" : "내 땅"] : ["due", `낼 ${short(arrivalToll(tile))}`];
+  }
+  return text && `<span class="tile-attack tile-goal tile-now tile-tag tile-tag--${kind}">${text}</span>`;
+}
+
 function cityPicker(slots, active) {
   const tabs = slots.length > 1 ? `<div class="pick-tabs">${slots.map(slot => {
     const picked = pickedCity(slot.key, slots);
     return button(picked ? `${slot.label} · ${picked.name}` : slot.label, "pickSlot", slot.key, slot === active ? "chosen" : "");
   }).join("")}</div>` : "";
+  // 휴대폰에서는 판의 칸을 직접 누르고, 창에는 고른 칸만 보여 준다.
+  if (onPhone) {
+    const picked = pickedCity(active.key, slots);
+    if (!picked) return `${tabs}<p class="pick-guide">판에서 밝은 칸을 눌러 고르세요</p>`;
+    const owner = estate(picked.id)?.owner ?? null;
+    const card = session.phase === "travel" ? travelCard(picked, true)
+      : pickCard(picked, "pickCity", owner !== null ? `통행료 ${short(toll(picked))}` : isProperty(picked) ? "빈 땅" : KIND[picked.kind][1], true);
+    return `${tabs}<div class="picked-city" inert>${card}</div>`;
+  }
   return `${tabs}<div class="pick-grid ${active.choices.length > 18 ? "pick-grid--many" : ""}">${active.choices.map(tile => {
     if (session.phase === "travel") return travelCard(tile, session.cityPicks?.[active.key] === tile.id);
     const owner = estate(tile.id)?.owner ?? null;
@@ -1880,14 +1903,14 @@ function buyWindow(tile) {
   const city = tile.kind === "city";
   const cost = city ? [0, ...buildDraft].reduce((sum, item) => sum + session.deeds[tile.id].costs[item], 0) : TOURIST_PRICE;
   return { style: "deed-window", body: `${deedSheet(tile, { title: `${withParticle(tile.name, "을", "를")} 살까요?`, permitted: city ? buildableItems(tile) : null })}
-    ${choiceFoot(amountLine(buildDraft.length ? "이렇게 지으면 받는 통행료" : "사면 받는 통행료", short(projectedToll(tile, buildDraft)), "amount-line--earn") + balanceLines(cost),
+    ${choiceFoot(amountLine(buildDraft.length ? (onPhone ? "받을 통행료" : "이렇게 지으면 받는 통행료") : "사면 받는 통행료", short(projectedToll(tile, buildDraft)), "amount-line--earn") + balanceLines(cost),
       button(`${short(cost)} 내고 사기`, "buy", tile.id, "primary", funds() < cost) + button("사지 않고 넘어가기", "skip"))}` };
 }
 
 function buildWindow(tile, immediate = false) {
   const cost = buildDraft.reduce((sum, item) => sum + session.deeds[tile.id].costs[item], 0);
   return { style: "deed-window", body: `${deedSheet(tile, { title: `${tile.name}에 ${immediate ? "랜드마크를" : "더"} 지을까요?`, permitted: buildableItems(tile, immediate) })}
-    ${choiceFoot(amountLine(buildDraft.length ? "이렇게 지으면 받는 통행료" : "지금 받는 통행료", short(projectedToll(tile, buildDraft)), "amount-line--earn") + balanceLines(cost),
+    ${choiceFoot(amountLine(buildDraft.length ? (onPhone ? "받을 통행료" : "이렇게 지으면 받는 통행료") : "지금 받는 통행료", short(projectedToll(tile, buildDraft)), "amount-line--earn") + balanceLines(cost),
       button(buildDraft.length ? `${short(cost)} 내고 짓기` : "지을 건물을 고르세요", "build", tile.id, "primary", !buildDraft.length || funds() < cost) + button("짓지 않고 넘어가기", "skip"))}` };
 }
 
@@ -2055,7 +2078,7 @@ function turnWindow(due) {
   }
   if (phase === "travel") {
     const picked = pickedCity();
-    return pickWindow(`${escapeText(current().name)} · 어디로 떠날까요?`, picked ? `도착할 칸 <b>${picked.name}</b>` : '<span class="match-key"></span> 내 땅과 같은 색의 빈 땅(가진 수/전체) · 출발지를 지나면 월급을 받습니다.',
+    return pickWindow(`${escapeText(current().name)} · 어디로 떠날까요?`, picked ? `도착할 칸 <b>${picked.name}</b>` : onPhone ? "출발지를 지나면 월급을 받습니다." : '<span class="match-key"></span> 내 땅과 같은 색의 빈 땅(가진 수/전체) · 출발지를 지나면 월급을 받습니다.',
       button(picked ? `${withParticle(picked.name, "으로", "로")} 떠나기` : "칸을 고르세요", "travelMove", "", "primary", !picked));
   }
   if (phase === "salary") {
@@ -2066,8 +2089,10 @@ function turnWindow(due) {
     const first = standings().filter(({ alive, rank }) => alive && rank === 1);
     const heading = !wealth ? session.winners.map(([name, reason]) => `<h2>${escapeText(name)} 승리!</h2><p>${reason}</p>`).join("")
       : first.length > 1 ? `<h2>공동 승리!</h2><p><b>${first.map(({ name }) => escapeText(name)).join(" · ")}</b></p>` : `<h2>${escapeText(first[0].name)} 승리!</h2>`;
+    const leftRoom = room?.seats.some(({ taken }) => !taken);
     return { style: "plain winner", body: `<p>${session.timeExpired ? "제한 시간이 끝났어요" : "게임이 끝났어요"}</p>
-      ${heading}${wealth ? standingsTable() : ""}${!room ? button("새 게임 하기", "askReset", "", "primary") : room.isHost ? button("같은 사람들과 새 게임", "startRoom", "", "primary") : button("방 나가기", "leaveRoom")}` };
+      ${heading}${wealth ? standingsTable() : ""}${!room ? button("새 게임 하기", "askReset", "", "primary") : leftRoom ? `<p>나간 사람이 있어 이 방에서는 새 게임을 시작할 수 없어요.</p>${button("처음 화면으로", "leaveRoom")}`
+        : room.isHost ? `<div class="r-two">${button("같은 사람들과 새 게임", "startRoom", "", "primary")}${button("처음 화면으로", "leaveRoom")}</div>` : button("처음 화면으로", "leaveRoom")}` };
   }
   // 주사위 전에 풀려난 말은 이 칸을 떠나므로, 여기서 마친 말은 갇혀 있거나 세 번을 모두 보낸 말이다.
   const { jail } = current();
@@ -2223,9 +2248,10 @@ function renderBoard(due = pendingToll()) {
         : `<span class="tile-name">${owner === null ? "" : ownerChip(owner)}${tile.name}</span><span class="tile-body">${tileBody(tile, property, placed[tile.id])}</span>`}
       ${hunters.map((id, order) => `<span class="tile-star" style="--own:${accountColor(id)};--order:${order}">★</span>`).join("")}
       ${attacked ? '<span class="tile-attack">공격 대상</span>' : goal ? '<span class="tile-attack tile-goal">도착</span>'
-        : here && !diceMotion ? `<span class="tile-attack tile-goal tile-now ${row === 1 && tile.id % 8 ? "tile-now--north" : ""}">여기</span>` : ""}</button>`;
+        : here && !diceMotion ? `<span class="tile-attack tile-goal tile-now ${row === 1 && tile.id % 8 ? "tile-now--north" : ""}">여기</span>` : onPhone && candidate ? pickTag(tile) : ""}</button>`;
   }).join("");
-  const { style, body } = turnWindow(due);
+  const shown = turnWindow(due);
+  const { style, body } = (onPhone && waitWindow(shown.style)) || shown;
   const flipping = deedView === null && drawnCard?.turning;
   if (flipping) drawnCard.turning = false;
   // 주사위가 멈춘 자리에서 결과가 바로 보이도록 굴리는 동안과 멈춘 뒤를 같은 창으로 본다.
@@ -2235,12 +2261,13 @@ function renderBoard(due = pendingToll()) {
   const lastRound = session?.lastRound && ["roll", "done"].includes(session.phase)
     ? `<p class="warning" role="status">${session.endCalled ? "게임을 끝내기로 했어요" : "시간이 끝났어요"} · ${isFinalTurn() ? "마지막 차례예요" : "이번 바퀴까지만 해요"}</p>` : "";
   const stake = stakeLine();
-  const notes = style === "moving" || deedView !== null ? "" : !session ? warning : `${watchLine()}${stake || receipt()}${newsLines()}${lastRound}${warning}`;
+  const notes = style === "moving" || deedView !== null ? "" : !session ? warning : `${style === "wait" ? "" : watchLine()}${stake || receipt()}${newsLines()}${lastRound}${warning}`;
   board.innerHTML = `<div class="center"><section id="turn-controls" class="window window--${style.split(" ").join(" window--")} ${flipping ? "window--flip" : key === shownWindow || diceMotion?.rolling ? "" : "window--arrive"} ${turnOwner !== null && style !== "moving" ? "window--turn" : ""} ${watch && deedView === null ? "window--watch" : ""}" ${watch && deedView === null ? "inert" : ""}
     ${turnOwner === null ? "" : `style="--turn:${accountColor(turnOwner)}"`} aria-live="polite">${notes}${body}</section>
-    ${usesBank ? '<span class="bank" data-effect-bank aria-hidden="true">Ⓜ 은행</span>' : ""}</div>${squares}
+    ${usesBank ? '<span class="bank" data-effect-bank aria-hidden="true">Ⓜ 은행</span>' : ""}</div>${onPhone ? foldButton() : ""}${squares}
     ${[...occupantsByTile].map(([id, occupants]) => boardPawns(id, occupants)).join("")}`;
   shownWindow = key;
+  if (onPhone) fitWindow(key, watch && deedView === null);
 }
 
 function buildableItems(tile, immediate = false) {
@@ -2259,17 +2286,31 @@ function renderSetup() {
     <label class="r-switch"><input type="checkbox" name="away${index}" aria-label="${index + 1}번은 다른 단말에서" ${away[index] ? "checked" : ""}><span>여기서</span><span>다른 단말</span></label></div>`;
   const teamField = index => `<input class="r-team" style="--c:${TEAM_PIECES[index]}" name="team${index}" maxlength="8" placeholder="${TEAM_NAMES[index]}" aria-label="${index * 2 + 1}번과 ${index * 2 + 2}번의 팀 이름" value="${escapeText(config.teamNames[index])}">`;
   const seats = config.names.slice(0, team ? 4 : config.count).map(seatField);
-  return `<form id="setup">${lobbyHead("새 게임", `${team ? "팀마다" : "한 사람마다"} <b>${short(STARTING_CASH)}</b>으로 시작`)}
+  const kinds = `<div class="choices">${choice("mode", "solo", "개인전", !team)}${choice("mode", "team", "2:2 팀전", team)}</div>`;
+  const counts = `<div class="choices">${[2, 3, 4].map(count => choice("count", count, `${count}명`, count === config.count)).join("")}</div>`;
+  const rules = option("allowTakeover", "강제 인수 허용") + option("allowAttackCards", "공격 포춘카드 허용") + option("monopolyVictory", "독점 즉시 승리");
+  const time = `<div class="choices">${option("useTimeLimit", "제한 시간")}<select name="timeLimitMinutes" aria-label="제한 시간" ${config.useTimeLimit ? "" : "disabled"}>
+        ${TIME_LIMIT_CHOICES.map(minutes => `<option value="${minutes}" ${minutes === config.timeLimitMinutes ? "selected" : ""}>${minutes}분</option>`).join("")}</select></div>`;
+  const submit = `${loginNote()}<button class="button primary" type="submit">${awaySeats().some(Boolean) ? "방 만들기" : "게임 시작"}</button>`;
+  const head = lobbyHead("새 게임", `${team ? "팀마다" : "한 사람마다"} <b>${short(STARTING_CASH)}</b>으로 시작`);
+  if (onPhone) {
+    return `<form id="setup">${head}<div class="r-cols"><div class="r-col">${nameField(0, config.names[0], "name0")}${kinds}
+      ${team ? `<div class="choices">${teamField(0)}${teamField(1)}</div>` : counts}${time}</div><div class="r-col">${rules}${submit}</div></div></form>`;
+  }
+  return `<form id="setup">${head}
     <div class="r-cols"><div class="r-col">${(team ? [teamField(0), seats[0], seats[1], teamField(1), seats[2], seats[3]] : seats).join("")}</div>
-    <div class="r-col"><div class="choices">${choice("mode", "solo", "개인전", !team)}${choice("mode", "team", "2:2 팀전", team)}</div>
-      ${team ? "" : `<div class="choices">${[2, 3, 4].map(count => choice("count", count, `${count}명`, count === config.count)).join("")}</div>`}
-      ${option("allowTakeover", "강제 인수 허용")}${option("allowAttackCards", "공격 포춘카드 허용")}${option("monopolyVictory", "독점 즉시 승리")}
-      <div class="choices">${option("useTimeLimit", "제한 시간")}<select name="timeLimitMinutes" aria-label="제한 시간" ${config.useTimeLimit ? "" : "disabled"}>
-        ${TIME_LIMIT_CHOICES.map(minutes => `<option value="${minutes}" ${minutes === config.timeLimitMinutes ? "selected" : ""}>${minutes}분</option>`).join("")}</select></div></div></div>
-    ${loginNote()}<button class="button primary" type="submit">${awaySeats().some(Boolean) ? "방 만들기" : "게임 시작"}</button></form>`;
+    <div class="r-col">${kinds}
+      ${team ? "" : counts}
+      ${rules}
+      ${time}</div></div>
+    ${submit}</form>`;
 }
 
 function renderSeats(due = pendingToll()) {
+  if (onPhone) {
+    renderHud(due);
+    return;
+  }
   const count = session ? session.players.length : config.mode === "team" ? 4 : config.count;
   const positions = count === 2 ? ["top", "bottom"] : count === 3 ? ["top", "right", "left"] : ["top", "right", "bottom", "left"];
   for (const position of ["top", "left", "right", "bottom"]) {
@@ -2379,15 +2420,16 @@ function controlKey(element) {
   return selector && place?.id ? `#${place.id} ${selector}` : null;
 }
 
+// 휴대폰은 누르는 것만으로 하므로 테두리와 키 표시를 쓰지 않는다.
 function focusControl(element) {
-  element?.focus({ focusVisible: true });
+  if (!onPhone) element?.focus({ focusVisible: true });
 }
 
 const ENTER_LABELS = { draw: "뽑기", pickCity: "고르기", pickSlot: "고르기", deed: "보기", sell: "팔기", close: "닫기", closeDeed: "닫기" };
 
 // Enter를 누르면 일어날 일을 테두리 위에 적는다.
 function labelEnter(element) {
-  if (!element?.matches("button, input[type=checkbox], input[type=radio]") || !element.closest("#turn-controls, dialog")) return;
+  if (onPhone || !element?.matches("button, input[type=checkbox], input[type=radio]") || !element.closest("#turn-controls, dialog")) return;
   const label = element.type === "checkbox" ? (element.matches("[data-building]") ? ["넣기", "빼기"] : ["켜기", "끄기"])[Number(element.checked)]
     : element.type === "radio" ? "고르기" : ENTER_LABELS[element.dataset.action] ?? "확정";
   (element.closest("label") ?? element).dataset.enter = `Enter ${label}`;
@@ -2395,6 +2437,7 @@ function labelEnter(element) {
 
 // 스페이스바가 누를 버튼에 표시를 붙인다.
 function markSpaceButton() {
+  if (onPhone) return;
   for (const element of document.querySelectorAll("[data-main]")) delete element.dataset.main;
   const main = defaultButton();
   if (main) main.dataset.main = "";
@@ -2498,7 +2541,7 @@ function render() {
   if (session?.phase === "won" && heardPhase !== "won") playSound("win", actionFeedback?.flows.length ? 1100 : 0);
   heardPhase = session?.phase;
   restoreFocus(previousWindow === shownWindow ? focusKey : null);
-  if (!session && lobby === "code") board.querySelector('#enter-code [name="code"]')?.focus();
+  if (!session && lobby === "code" && !onPhone) board.querySelector('#enter-code [name="code"]')?.focus();
   markSpaceButton();
 }
 
@@ -2878,6 +2921,10 @@ document.addEventListener("click", event => {
 
   // 카드가 뒤집히는 동안이나 효과를 막 넘긴 때에 눌러 내용을 읽기 전에 넘어가지 않게 한다.
   if (performance.now() < flipUntil && control.closest("#turn-controls")) return;
+  if (phoneActions[action]) {
+    phoneActions[action](value);
+    return;
+  }
   if (lobbyActions[action]) {
     lobbyActions[action](value);
     return;
@@ -2908,6 +2955,7 @@ document.addEventListener("click", event => {
     return;
   }
   if (action === "deed") {
+    if (dialog.open) dialog.close();
     viewDeed(id);
     return;
   }

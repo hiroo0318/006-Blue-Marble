@@ -6,7 +6,9 @@
   <meta name="theme-color" content="#123850">
   <title>우리집 세계일주 — 가족 보드게임</title>
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./assets/phone.css">
   <script src="./assets/online.js" defer></script>
+  <script src="./assets/phone.js" defer></script>
   <script src="./game.js" defer></script>
 </head>
 <body>
@@ -25,8 +27,13 @@
     <section id="board" class="board" aria-label="게임판"></section>
     <aside id="seat-right" class="seat seat--right"></aside>
     <aside id="seat-bottom" class="seat seat--bottom"></aside>
+    <aside id="hud" class="hud" hidden>
+      <div class="bar"><span id="hud-turn"></span><button type="button" data-action="options">⚙ 옵션</button></div>
+      <div id="hud-people"></div>
+    </aside>
     <p class="keys"><span><kbd>← ↑ ↓ →</kbd> 고르기</span><span><kbd>Enter</kbd> 고른 것</span><span><kbd>Space</kbd> 기본 버튼</span><span><kbd>Tab</kbd> 판·자리·메뉴</span><span><kbd>Esc</kbd> 돌아가기</span></p>
   </main>
+  <p id="turn-phone">휴대폰을 가로로 돌려 주세요</p>
   <div id="action-effects" aria-hidden="true"></div>
   <dialog id="detail-dialog"><div id="detail-content"></div></dialog>
   <template id="rules-template">

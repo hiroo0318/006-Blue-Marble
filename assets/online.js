@@ -10,7 +10,8 @@ const DEVICE_KEY = "hanbakwi-device-v1";
 const ROOM_KEY = "hanbakwi-room-v1";
 const TASK_KEY = "hanbakwi-task-v1";
 const POLL_TIME = 10_000;
-const deviceKind = matchMedia("(hover: none) and (pointer: coarse)").matches && Math.min(innerWidth, innerHeight) < 600 ? "phone" : "pc";
+// 세로로 열면 브라우저가 화면을 축소해 innerWidth가 커지므로 기기 화면 크기로 구분한다.
+const deviceKind = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600 ? "phone" : "pc";
 const THIS_DEVICE = deviceKind === "phone" ? "이 휴대폰" : "이 PC";
 
 // 게임이 없을 때 보이는 화면: home, setup, code, seats, room, login, linking, retry
@@ -473,12 +474,17 @@ async function endInRoom(ending) {
 
 async function leaveRoom() {
   if (sending || !room) return;
+  const ended = session?.phase === "won";
   sending = true;
   try {
     await roomCall("leave_room");
   } catch { /* 연결이 끊겼으면 이 단말만 나온다. 방을 맡은 단말이 자리를 비울 수 있다. */ }
   sending = false;
   exitRoom();
+  // 끝난 방에서 나오면 이 단말에 저장된 한 대 게임으로 건너뛰지 않고 첫 화면을 보여 준다.
+  if (!ended || !session) return;
+  session = null;
+  render();
 }
 
 // 화면 -----------------------------------------------------------------------------
@@ -510,12 +516,18 @@ function lobbySeat(index) {
 }
 
 const awaySeats = () => away.slice(0, config.mode === "team" ? 4 : config.count);
-const lobbyHead = (title, note = "", back = "home") => `<div class="r-head">${back ? button("‹ 뒤로", back) : ""}<h2>${title}</h2>${note ? `<p>${note}</p>` : ""}</div>`;
+const lobbyHead = (title, note = "", back = "home", first = "") => `<div class="r-head">${first}${back ? button("‹ 뒤로", back) : ""}<h2>${title}</h2>${note ? `<p>${note}</p>` : ""}</div>`;
 const placeRow = (index, name, note, style = "", extra = "") => `<div class="r-place ${style}">${pawnIcon(index)}<span>${escapeText(name)}</span><small>${note}</small>${extra}</div>`;
 
+const nameField = (index, value, field) => `<div class="r-named">${pawnIcon(index)}<input class="r-text" name="${field}" maxlength="18" autocomplete="off" placeholder="내 이름" aria-label="내 이름" value="${escapeText(value)}"></div>`;
+
 function renderHome() {
+  const kept = restoreSession() ? button("이 단말에서 하던 게임 이어 하기", "home") : "";
+  if (onPhone) {
+    return { style: "home", body: `<div class="r-home"><h2>우리집 세계일주</h2><div class="r-two">${button("방 만들기", "openSetup", "", "primary")}${button("방 들어가기", "openCode")}</div>${kept}</div>` };
+  }
   return { style: "home", body: `<div class="r-home"><h2>우리집 세계일주</h2><p>한 대로 함께 하거나, 여러 대로 나눠서 할 수 있어요.</p>
-    <div class="r-two">${button("새 게임", "openSetup", "", "primary")}${button("방 들어가기", "openCode")}</div></div>` };
+    <div class="r-two">${button("새 게임", "openSetup", "", "primary")}${button("방 들어가기", "openCode")}</div>${kept}</div>` };
 }
 
 function renderLogin() {
@@ -526,22 +538,28 @@ function renderLogin() {
 
 function renderCode() {
   const mine = family?.rooms.filter(item => item.here || item.seats) ?? [];
-  return { style: "room", body: `<form id="enter-code">${lobbyHead("방 들어가기", family ? `${escapeText(family.name)} ${button("로그아웃", "signOut")}` : "")}
+  const head = lobbyHead("방 들어가기", family ? `${escapeText(family.name)} ${button("로그아웃", "signOut")}` : "");
+  const enter = `<button class="button primary" type="submit" ${codeDraft.length === 6 ? "" : "disabled"}>들어가기</button>`;
+  const rooms = mine.length ? `<div class="r-col"><p>하던 방</p>${mine.map(item => `<div class="r-place"><span>방 ${roomCode(item.code)}</span><small>${item.status === "waiting" ? "기다리는 중" : "게임 중"}</small>
+      ${button(item.here ? "이어 하기" : "여기서 이어 하기", item.here ? "resumeRoom" : "moveRoom", item.id)}</div>`).join("")}</div>` : "";
+  if (onPhone) {
+    return { style: "room", body: `<form id="enter-code">${head}<div class="r-cols"><div class="r-col"><p>방을 만든 사람의 화면에 있는 번호 6자리</p>
+      <div class="r-digits" role="status" aria-label="넣은 번호 ${codeDraft}">${digitBoxes()}</div>${enter}${rooms}</div>${numberPad()}</div></form>` };
+  }
+  return { style: "room", body: `<form id="enter-code">${head}
     <div class="r-home r-enter"><p>방을 만든 사람의 화면에 있는 번호 6자리를 넣으세요</p>
       <label class="r-digits"><input name="code" inputmode="numeric" autocomplete="off" maxlength="7" aria-label="방 번호 6자리" value="${codeDraft}">${digitBoxes()}</label></div>
-    <button class="button primary" type="submit" ${codeDraft.length === 6 ? "" : "disabled"}>들어가기</button></form>
-    ${mine.length ? `<div class="r-col"><p>하던 방</p>${mine.map(item => `<div class="r-place"><span>방 ${roomCode(item.code)}</span><small>${item.status === "waiting" ? "기다리는 중" : "게임 중"}</small>
-      ${button(item.here ? "이어 하기" : "여기서 이어 하기", item.here ? "resumeRoom" : "moveRoom", item.id)}</div>`).join("")}</div>` : ""}` };
+    ${enter}</form>
+    ${rooms}` };
 }
 
 const digitBoxes = () => Array.from({ length: 6 }, (_, index) => `<i class="${index === Math.min(5, codeDraft.length) ? "on" : ""}">${codeDraft[index] ?? ""}</i>`).join("");
 
-function configLines(settings) {
-  const lines = [["방식", settings.mode === "team" ? "2:2 팀전" : `개인전 · ${settings.count}명`], ["강제 인수", settings.allowTakeover ? "허용" : "없음"],
+const configItems = settings => [["방식", settings.mode === "team" ? "2:2 팀전" : `개인전 · ${settings.count}명`], ["강제 인수", settings.allowTakeover ? "허용" : "없음"],
     ["공격 포춘카드", settings.allowAttackCards ? "허용" : "없음"], ["독점 즉시 승리", settings.monopolyVictory ? "켜짐" : "꺼짐"],
     ["제한 시간", settings.useTimeLimit ? `${settings.timeLimitMinutes}분` : "없음"]];
-  return lines.map(([label, value]) => `<div class="amount-line"><span>${label}</span><b>${value}</b></div>`).join("");
-}
+const configLines = settings => configItems(settings).map(([label, value]) => `<div class="amount-line"><span>${label}</span><b>${value}</b></div>`).join("");
+const configText = settings => configItems(settings).map(([label, value], index) => index ? `${label} ${value}` : value).join(" · ");
 
 const SEAT_COUNTS = ["", "한", "두", "세", "네"];
 
@@ -554,9 +572,16 @@ function renderSeatChoice() {
     const chosen = seat.seat in chosenSeats;
     const label = playing ? escapeText(seat.name ?? `플레이어 ${seat.seat + 1}`) : "빈 자리";
     return `<label class="r-place ${chosen ? "own" : "free"}"><input type="checkbox" name="seat${seat.seat}" ${chosen ? "checked" : ""} aria-label="${seat.seat + 1}번 자리">${pawnIcon(seat.seat)}
-      ${chosen && !playing ? `<input class="r-text" name="player${seat.seat}" maxlength="18" placeholder="${seat.seat + 1}번 이름" aria-label="${seat.seat + 1}번 이름" value="${escapeText(chosenSeats[seat.seat])}">` : `<span>${label}</span>`}</label>`;
+      ${chosen && !playing && !onPhone ? `<input class="r-text" name="player${seat.seat}" maxlength="18" placeholder="${seat.seat + 1}번 이름" aria-label="${seat.seat + 1}번 이름" value="${escapeText(chosenSeats[seat.seat])}">` : `<span>${label}</span>`}</label>`;
   }).join("");
   const mine = seats.some(seat => seat.same_account) ? button("다른 단말에서 하던 내 자리를 여기서 이어 하기", "moveRoom", foundRoom.id) : "";
+  if (onPhone) {
+    const [picked] = Object.keys(chosenSeats).map(Number);
+    const left = !count ? "" : playing ? `<p>이 자리를 이어서 해요</p>` : nameField(picked, chosenSeats[picked], `player${picked}`);
+    return { style: "room", body: `<form id="choose-seats">${lobbyHead(seats.every(seat => seat.taken) ? "빈 자리가 없어요" : "내 자리를 고르세요", `방 ${roomCode(code)}`, "openCode")}
+      <div class="r-cols"><div class="r-col">${left}<p>${configText(foundRoom.config)}</p><button class="button primary" type="submit" ${count ? "" : "disabled"}>${count ? "이 자리로 들어가기" : "자리를 고르세요"}</button></div>
+      <div class="r-col">${rows}${mine}</div></div></form>` };
+  }
   return { style: "room", body: `<form id="choose-seats">${lobbyHead(seats.every(seat => seat.taken) ? "빈 자리가 없어요" : `${THIS_DEVICE}에서 할 자리를 고르세요`, `방 ${roomCode(code)}`, "openCode")}
     <div class="r-cols"><div class="r-col">${rows}${mine}</div><div class="r-col"><p>방을 만든 사람이 정한 설정</p>${configLines(foundRoom.config)}</div></div>
     <button class="button primary" type="submit" ${count ? "" : "disabled"}>${count ? `${SEAT_COUNTS[count]} 자리로 들어가기` : "자리를 고르세요"}</button></form>` };
@@ -568,11 +593,12 @@ function renderWaiting() {
   const full = room.seats.every(seat => seat.taken);
   const { mode, count } = room.config;
   const rows = room.seats.map(seat => placeRow(seat.seat, seat.taken ? seat.name ?? `플레이어 ${seat.seat + 1}` : "빈 자리", seatPlace(seat), seat.taken ? "" : "free", seatControl(seat))).join("");
-  return { style: "room", body: `${lobbyHead("모두 모이면 시작해요", mode === "team" ? "2:2 팀전" : `개인전 · ${count}명`, "")}
+  const leave = button("방 나가기", "leaveRoom");
+  return { style: "room", body: `${lobbyHead("모두 모이면 시작해요", mode === "team" ? "2:2 팀전" : `개인전 · ${count}명`, "", onPhone ? leave : "")}
     <div class="r-wait"><div class="r-code"><p>방 번호</p><b>${roomCode(room.code)}</b>${qrPicture(roomLink())}<p>휴대폰 카메라로 찍거나 번호를 넣으세요</p></div>
       <div class="r-col">${rows}${room.isHost ? button(full ? "게임 시작" : "빈 자리를 기다리는 중", "startRoom", "", "primary", !full)
     : room.host_away ? button("방을 만든 단말이 끊겼어요 · 여기서 맡기", "claimHost") : '<p class="r-note">방을 만든 사람이 시작하면 게임이 열려요</p>'}
-      ${button("방 나가기", "leaveRoom")}</div></div>` };
+      ${onPhone ? "" : leave}</div></div>` };
 }
 
 // 방을 맡은 단말이 빈 자리를 맡거나 끊긴 자리를 비운다.
@@ -605,17 +631,20 @@ function confirmRoom(title, text, label, action) {
 }
 
 // 지금 누가 고르고 있는지 알려 준다.
-function watchLine() {
-  if (!watching() || diceMotion) return "";
+function watchText() {
   const { phase, attack } = session;
   const name = phase === "defend" ? seat(attack.owner).name : current().name;
   const seats = room.seats.filter(seat => room.actors.includes(seat.seat));
   if (seats.every(seat => !seat.taken || seat.away)) {
     const why = seats.some(seat => seat.taken) ? "연결이 끊겼어요" : "자리가 비어 있어요";
-    return `<p class="news watching" role="status"><b>${escapeText(name)}</b>의 ${why} · 방 정보에서 자리를 맡을 수 있어요</p>`;
+    return `<b>${escapeText(name)}</b>의 ${why} · 방 정보에서 자리를 맡을 수 있어요`;
   }
-  return `<p class="news watching" role="status">${phase === "roll" ? "주사위를 굴릴 때까지 기다리는 중이에요" : `<b>${escapeText(withParticle(name, "이", "가"))}</b> 고르는 중이에요`}</p>`;
+  const who = `<b>${escapeText(withParticle(name, "이", "가"))}</b>`;
+  if (phase === "roll") return onPhone ? `${who} 주사위를 굴리려고 해요` : "주사위를 굴릴 때까지 기다리는 중이에요";
+  return `${who} 고르는 중이에요`;
 }
+
+const watchLine = () => !watching() || diceMotion ? "" : `<p class="news watching" role="status">${watchText()}</p>`;
 
 const lobbyActions = {
   openSetup: () => { lobby = "setup"; message = ""; render(); },
@@ -661,11 +690,14 @@ document.addEventListener("change", event => {
   const { form, name, checked } = event.target;
   if (form?.id !== "choose-seats" || !name.startsWith("seat")) return;
   const seat = Number(name.slice(4));
-  if (!checked) delete chosenSeats[seat];
-  else {
-    if (deviceKind === "phone") chosenSeats = {};
-    chosenSeats[seat] = foundRoom.seats[seat].name ?? (Object.keys(chosenSeats).length ? "" : family.name);
+  if (onPhone) {
+    // 한 자리만 맡으므로 다른 자리를 누르면 쓰던 이름을 가지고 옮긴다.
+    chosenSeats = { [seat]: foundRoom.seats[seat].name ?? Object.values(chosenSeats)[0] ?? family.name };
+    render();
+    return;
   }
+  if (!checked) delete chosenSeats[seat];
+  else chosenSeats[seat] = foundRoom.seats[seat].name ?? (Object.keys(chosenSeats).length ? "" : family.name);
   render();
   (board.querySelector(checked ? `[name="player${seat}"]` : `[name="${name}"]`) ?? board.querySelector(`[name="${name}"]`))?.focus();
 });

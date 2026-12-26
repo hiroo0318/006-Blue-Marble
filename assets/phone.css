@@ -1,0 +1,200 @@
+/* 가로로 든 휴대폰 화면. 모든 규칙은 phone.js가 휴대폰에서만 붙이는 .phone 아래에 둔다. */
+.phone{--h:clamp(4px,calc(100dvh / 78),6px);--w:calc(var(--h)*1.26);--left:max(10px,env(safe-area-inset-left));--right:max(10px,env(safe-area-inset-right));--bottom:max(8px,env(safe-area-inset-bottom));
+  height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.phone body{height:100dvh;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
+.phone input{-webkit-user-select:text;user-select:text}
+.phone :focus{outline:0}
+.phone :is(.brand,.menu,.seat,.keys){display:none}
+.phone .stage{grid-template:minmax(0,1fr) / minmax(0,1fr) 190px;grid-template-areas:"board hud";place-content:stretch;gap:9px;min-width:0;min-height:0;height:100dvh;padding:8px var(--right) var(--bottom) var(--left);font-size:14px}
+.phone .hud{grid-area:hud;display:flex}
+.phone #turn-phone{position:fixed;z-index:90;inset:0;place-items:center;background:var(--navy);color:#ffe9b0;font-size:22px;font-weight:900}
+@media(orientation:portrait){.phone #turn-phone{display:grid}.phone dialog{visibility:hidden}}
+
+/* 게임판 */
+.phone .board{gap:2px;padding:3px;border-radius:9px;box-shadow:0 0 0 1.5px #f0c976}
+.phone .tile-name{height:calc(var(--h)*3);font-size:calc(var(--h)*2.3)}.phone .tile .chip{font-size:.83em}
+.phone .pieces{font-size:calc(var(--h)*3)}.phone .tile .one{font-size:calc(var(--h)*2.1)}.phone .tile .badge{padding:.12em .35em;font-size:calc(var(--h)*2)}
+.phone .empty,.phone .tile--special small{display:none}
+.phone .tile--special{gap:0;font-size:calc(var(--h)*2.2)}.phone .tile--special i{font-size:calc(var(--h)*2.8)}
+.phone .tile-attack{font-size:calc(var(--h)*1.9);line-height:1.1}
+.phone .tile:has(.tile-now) .tile-body{padding-bottom:calc(var(--h)*2.2)}.phone .tile:has(.tile-now) .pieces{font-size:calc(var(--h)*2.2)}
+.phone .tile--owned .tile-body:has(.badges){flex-direction:row!important;gap:3px}
+.phone .tile--owned .tile-body:has(.badges) .one{font-size:0}.phone .tile--owned .tile-body:has(.badges) .pieces{font-size:calc(var(--h)*2.4)}
+.phone .tile--owned .tile-body:has(.badges) .badge{padding:.15em .25em;font-size:calc(var(--h)*1.9);letter-spacing:-.06em}
+.phone .face b{font-size:max(8px,calc(var(--h)*1.8))}
+.phone .stage-hint{font-size:15px}
+
+/* 창과 버튼: 손가락으로 누를 크기를 지킨다 */
+.phone .button{min-height:42px;padding:.2em .7em;border-radius:10px;font-size:15px;line-height:1.15}
+.phone .button.primary{min-height:46px;margin-bottom:4px;border-radius:11px;font-size:18px;box-shadow:0 4px #ba701d}
+.phone .button small{font-size:11px}
+.phone .window{--h:var(--w);max-height:100%;overflow:hidden auto;scrollbar-width:none}
+.phone .window p{font-size:13px}.phone .window header{gap:8px}.phone .window header h2{font-size:19px}.phone .window header .face{width:30px;height:30px}
+.phone .window :is(.news,.receipt,.warning){padding:.15em .7em;font-size:12.5px;line-height:1.3}
+.phone .window .choose{font-size:12.5px!important}
+.phone .turn-summary{display:none}
+.phone .card-offer{min-height:44px;padding:.25em .7em;border-radius:11px;font-size:15px}
+.phone .window--plain{min-width:280px;max-width:96%;gap:8px;padding:9px 16px 10px}
+.phone .window--plain .dice{margin:5px 0 10px}.phone .window--plain .die{--d:calc(var(--h)*6.4)}
+.phone .amount-line{font-size:13.5px}.phone .amount-line b{font-size:15.5px}
+.phone .bill{font-size:13.5px}.phone .bill .sum{font-size:18px}.phone .bill div{padding:.2em 0}
+.phone .route .party>b{font-size:14px}.phone .route .party>small{font-size:12px}.phone .route .flow{font-size:16px}
+.phone .coins{gap:26px}.phone :is(.coin,.coin-choice){width:72px;height:72px}.phone .coin-face,.phone .coin-choice{border-width:5px;font-size:16px}
+.phone .steps{gap:5px}.phone .steps span{font-size:12px}
+/* 카드 내용은 왼쪽, 버튼은 오른쪽에 둔다 */
+.phone .window--plain:has(.fortune){grid-template-columns:auto minmax(130px,1fr);column-gap:16px;align-items:center;text-align:center}
+.phone .window--plain:has(.fortune)>*{grid-column:2}
+.phone .window--plain:has(.fortune)>:is(header,.news,.receipt,.warning){grid-column:1/-1}
+.phone .window--plain:has(.fortune)>:is(.fortune,.flip){grid-column:1;grid-row:span 4;align-self:center}
+.phone .window .fortune{width:190px;min-height:112px;padding:10px;border-radius:10px}.phone .fortune strong{font-size:19px}.phone .window .fortune p{font-size:13px}.phone .fortune small{font-size:11.5px}
+.phone .card-back{width:66px;height:90px}
+
+/* 짧은 창은 판 가운데에 넣는다 */
+.phone .window:is(.window--two,.window--deed-window,.window--winner,.window--picker,.window--jail){width:calc(100% - 38px);max-width:none;padding:8px 12px 10px}
+.phone .window--deed-window{grid-template-columns:minmax(0,1fr) 146px;column-gap:12px;align-items:center}
+.phone .window--deed-window>:is(.news,.receipt,.warning){grid-column:1/-1}
+.phone .window--deed-window .foot{grid-template-columns:1fr;gap:8px}
+.phone .board:not(.board--cover) .window--deed-window .sheet thead label span:not(.miniature){flex-direction:column;gap:2px}
+.phone .board:not(.board--cover) .window--deed-window .sheet thead label{padding:4px 0}
+.phone .window--deed-window:not(:has(.foot)){grid-template-columns:1fr}
+.phone .window--winner .r-two{gap:10px}.phone .window--winner .r-two .button{min-height:44px;font-size:15px}
+.phone .board:not(.board--cover) .island{width:112px;margin:-6px -10px -10px 0}
+.phone .board:not(.board--cover) .window--jail>.jail-scene{padding:10px 10px 10px 12px}
+/* 판에서 고르기: 창에는 고른 칸만 둔다 */
+.phone .pick-guide{padding:12px;border:2px dashed #c98a00;border-radius:10px;background:#fff6d6;color:#5a4300!important;font-size:15px!important;font-weight:850!important}
+.phone .picked-city{display:grid;justify-content:center}.phone .picked-city .pick{width:150px;min-height:58px;font-size:13px}.phone .picked-city .pick>b{font-size:14.5px}
+.phone .tile-tag{font-size:calc(var(--h)*1.9);line-height:1.25;letter-spacing:-.04em;white-space:nowrap}
+.phone .tile-tag--due{background:#a83622;color:#fff}.phone .tile-tag--mine{background:#1a7455;color:#fff}
+/* 넘칠 때 먼저 간격을 줄인다 */
+.phone .window--tight{gap:4px!important;row-gap:4px!important;padding-block:6px 8px!important}
+.phone .window--tight :is(.button,.button.primary,.card-offer){min-height:40px}.phone .window--tight .button.primary{font-size:16px}
+.phone .window--tight .bill{font-size:12.5px;line-height:1.2}.phone .window--tight .bill div{padding:.08em 0}.phone .window--tight .bill .sum{padding-block:.12em;font-size:15px}
+.phone .window--tight .route .face{width:30px;height:30px}.phone .window--tight .route .party>b{margin-top:0;font-size:12.5px}.phone .window--tight .route .party>small{font-size:11px}
+.phone .window--tight header .face{width:26px;height:26px}.phone .window--tight header h2{font-size:17px}
+.phone .window--tight .standings{font-size:12px}.phone .window--tight .standings :is(td,th){padding-block:.2em}.phone .window--tight.window--winner h2{font-size:20px}.phone .window--tight.window--winner p{font-size:11.5px;line-height:1.2}
+.phone .window--tight .sheet table{font-size:11.5px}.phone .window--tight .sheet :is(td,tbody th){padding-block:.22em}.phone .window--tight .sheet>.sheet-title{padding-block:2px;font-size:16px}
+.phone .window--tight .jail-scene h2{font-size:17px}.phone .window--tight .jail-roll .dice{margin:0 0 4px}.phone .window--tight .island{width:92px}
+.phone .window--tight .pick-grid{grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.phone .window--tight .pick-grid .pick{min-height:38px;padding-bottom:2px;font-size:11.5px}.phone .window--tight .pick-grid .pick>b{font-size:12px}.phone .window--tight .pick-grid .pick>:not(b):not(:last-child),.phone .window--tight .pick-grid .pick>b>*{display:none}
+/* 그래도 다 들어가지 않는 창은 판을 덮는다 */
+.phone .board--cover .center{position:static;overflow:visible}
+.phone .board--cover .window{position:absolute;z-index:20;inset:4px;width:auto;max-width:none;max-height:none;align-content:safe center;border-radius:8px;padding:10px 16px}
+.phone .board--folded .window{visibility:hidden}
+.phone .peek[hidden]{display:none}
+.phone .peek{position:absolute;z-index:21;right:12px;top:11px;height:34px;padding:0 12px;border:1.5px solid #b8a775;border-radius:9px;background:#fffdf6;font-size:13px;font-weight:850}
+.phone .board--folded .peek{right:50%;top:50%;height:44px;padding:0 20px;translate:50% -50%;font-size:16px;box-shadow:0 4px 14px #000a}
+.phone .board--staging .peek{display:none}
+.phone .board--cover .window>header{padding-right:86px}.phone .board--cover .window header p{display:none}
+.phone .window--two{grid-template-columns:1.1fr 1fr;column-gap:20px;row-gap:8px}.phone .window--two .route .face{width:40px;height:40px}
+.phone .window .takeover-limit{font-size:12.5px}
+.phone .window--deed-window{gap:6px}
+.phone .board--cover .window--deed-window{grid-template-columns:minmax(0,1fr) 168px;column-gap:16px;align-items:center}
+.phone .board--cover .window--deed-window>:is(.news,.receipt,.warning){grid-column:1/-1;margin-right:86px}
+.phone .board--cover .window--deed-window .foot{grid-template-columns:1fr;gap:12px;padding-top:32px}
+.phone .board--cover .window--deed-window:has(>:is(.news,.receipt,.warning)) .foot{padding-top:0}
+.phone .sheet>.sheet-title{padding:4px 9px;font-size:18px}.phone .sheet-title .face{width:26px;height:26px}
+.phone .sheet>b{font-size:15px}.phone .sheet>.sheet-title small{display:none}
+.phone .sheet table{font-size:13px}.phone .sheet td,.phone .sheet tbody th{padding:.36em .1em}.phone .sheet thead td,.phone .sheet thead th{padding:0}
+.phone .sheet thead small{font-size:10px;line-height:1.15;white-space:normal}
+.phone .sheet input{width:18px;height:18px}.phone .sheet thead label{padding:7px 0}
+.phone .window--watch{padding:8px 12px}.phone .window--watch.window--deed-window{width:92%}.phone .window--watch .sheet :is(td,tbody th){padding-block:.16em}.phone .window--watch .sheet thead label{padding:3px 0}
+.phone .window--watch.window--two{grid-template-columns:1fr;width:92%}.phone .window--watch.window--two .col:first-of-type{grid-template-columns:1fr 1.1fr;align-items:center;gap:16px}
+.phone .board--cover .window--picker{align-content:safe center;gap:7px;padding:8px 12px}
+.phone .board--cover .window--picker h2{padding-right:86px}
+.phone .window--picker h2{font-size:18px;text-align:left}
+.phone .pick-grid{gap:5px}.phone .pick{min-height:46px;padding-bottom:2px;border-radius:6px;font-size:11px;line-height:1.2}
+.phone .pick>b{padding:2px 0;font-size:12.5px}.phone .pick>b:has(em){font-size:11.5px}.phone .pick-body .pieces{font-size:13px}.phone .pick-body .badge{font-size:9.5px}
+.phone .pick-grid--many .pick{min-height:40px}
+.phone .pick-tabs{justify-content:flex-start}.phone .pick-tabs .button{min-height:36px;font-size:13px}
+.phone .window--picker .foot{align-items:center;gap:16px}
+.phone .window--picker .confirm{position:sticky;z-index:2;bottom:-8px;background:var(--paper,#fff9e8)}
+.phone .confirm .button,.phone .pick-grid--many+.confirm .button.primary{min-height:42px;margin-bottom:3px;font-size:15px}
+/* 무인도: 섬은 왼쪽, 주사위와 버튼은 오른쪽 */
+.phone .window--jail{grid-template-columns:1.1fr 1fr;column-gap:12px;align-items:center}
+.phone .window--jail>*{grid-column:2}.phone .window--jail>.jail-scene{grid-column:1;grid-row:1/span 9;align-self:center;grid-template-columns:1fr;padding:12px 14px}
+.phone .window--jail>:is(.news,.receipt,.warning){margin-right:0}
+.phone .board--cover .window--jail{padding-top:46px}
+.phone .jail-scene h2{font-size:19px;white-space:normal}.phone .window .jail-scene p{font-size:13px}.phone .jail-scene small{font-size:11.5px}.phone .jail-scene li{font-size:11px}
+.phone .island{width:150px;justify-self:end;margin:0 -14px -12px 0}
+.phone .jail-roll{gap:14px}.phone .jail-roll .dice{gap:14px;margin:4px 0 8px}.phone .window .jail-roll p{min-width:0;font-size:13px}
+.phone .standings{font-size:13px}.phone .window--winner h2{font-size:24px}
+.phone .window--moving{margin-top:calc(var(--h)*3);padding:5px 14px;font-size:15px}
+/* 다른 사람 차례 */
+.phone .window--wait{min-width:0;padding:0;gap:6px;justify-items:center;border:0;background:none;box-shadow:none}
+.phone .wait{display:flex;align-items:center;gap:10px;padding:7px 18px 7px 10px;border-radius:99px;background:#0e2b3de6;color:#fff;font-size:15px!important;font-weight:850;line-height:1.25}
+.phone .window .wait{color:#fff}.phone .wait .face{width:28px;height:28px}
+
+/* 오른쪽: 옵션, 다른 사람, 내 것 */
+.hud{flex-direction:column;gap:5px;min-height:0;color:#fff}
+#hud-people{flex:1;min-height:0;display:flex;flex-direction:column;gap:5px}
+.hud .bar{flex:none;display:flex;align-items:center;gap:5px;height:32px}
+.hud .bar>span:first-child{flex:1;color:#ffe9b0;font-size:12px;font-weight:800;white-space:nowrap}
+.hud .game-clock{margin:0;padding:2px 6px;font-size:12px}
+.hud .bar button{height:32px;padding:0 9px;border:1px solid #6d93a5;border-radius:9px;background:#0e2b3d;color:#e4f0f5;font-size:12.5px;font-weight:850;white-space:nowrap}
+.hud .who{display:block;width:auto;min-width:0}
+.other{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:9px;height:36px;padding:0 9px 0 6px;border:1px solid #fff3;border-radius:9px;background:#0a2130;color:#fff;text-align:left}
+.other .face{width:25px;height:25px;border-width:2px}
+.other b:not(.face b){display:block;overflow:hidden;font-size:13px;line-height:1.15;text-overflow:ellipsis;white-space:nowrap}
+.other small{display:block;overflow:hidden;color:#b9d2dd;font-size:10.5px;font-weight:700;line-height:1.2;text-overflow:ellipsis;white-space:nowrap}
+.other .cash{grid-column:auto;font-size:14px}
+.hud .delta{font-size:11.5px}
+.other--turn{border-color:#ffd23e;background:color-mix(in srgb,var(--c) 85%,#000);box-shadow:0 0 0 1.5px #ffd23e}.other--turn small{color:#fff}
+.other--receives{border-color:#fff;box-shadow:0 0 9px #fff9}
+.me{flex:1;min-height:0;display:flex;flex-direction:column;gap:5px;padding:6px 7px 7px;border:1.5px solid color-mix(in srgb,var(--c) 70%,#fff);border-radius:11px;background:color-mix(in srgb,var(--c) 40%,#0a2130)}
+.me--turn{border-color:#ffd23e;background:linear-gradient(160deg,var(--c),color-mix(in srgb,var(--c) 75%,#000));box-shadow:0 0 0 2px #ffd23e,0 0 14px #ffd23e88}
+.me .who{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:10px;line-height:1.15}
+.me .who .face{width:34px;height:34px;border-width:2px}
+.me .who>b{display:flex;align-items:center;min-width:0;font-size:13.5px}.me .who>b span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.me .who em{margin-left:5px;font-size:11px}
+.me .who>div{display:flex;align-items:baseline;gap:6px}.me .cash{color:#fff3bf;font-size:19px;line-height:1.15}
+.lands{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:42px;gap:4px;align-content:start;padding:2px;overflow:auto;overscroll-behavior:contain;scrollbar-width:none}
+.lands p{grid-column:1/-1;color:#d5e6ec;font-size:12px}
+.phone .deed{border-radius:6px}.phone .deed>b{padding:1px 0;font-size:11px}.phone .deed .pieces{font-size:12px}.phone .deed .rate{padding:0 0 1px;font-size:10.5px}
+.my-card{flex:none;height:32px;border:0;border-radius:8px;background:linear-gradient(#7456a8,#54407c);color:#fff;font-size:12.5px;font-weight:850}
+
+/* 겹쳐 여는 창 */
+.phone dialog{width:min(calc(100vw - var(--left) - var(--right)),580px);max-width:none;max-height:calc(100dvh - 16px);padding:0 18px 14px;overscroll-behavior:contain}
+.phone .dialog-head{position:sticky;z-index:3;top:0;margin:0 -18px 6px;padding:11px 18px 7px;background:var(--cream)}
+.phone .dialog-head h2{flex:1;font-size:20px}.phone .dialog-head .face{width:32px;height:32px}.phone .dialog-head .button{min-height:38px;font-size:14px}
+.phone dialog .button.primary{min-height:46px;font-size:17px}
+.phone .options{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}.phone .options .button{min-height:58px;padding:.2em}
+.totals{display:flex;gap:18px;font-weight:750;color:#3f5a67}.totals b{color:var(--ink);font-size:17px}
+.hand{display:grid;grid-template-columns:repeat(5,1fr);grid-auto-rows:62px;gap:8px;padding:1px}
+.hand .deed{box-shadow:0 0 0 1px #b9a878}.phone .hand .deed>b{padding:3px 0;font-size:14px}.phone .hand .deed .rate{padding-bottom:3px;font-size:13px}.phone .hand .deed .pieces{font-size:15px}
+
+/* 시작 화면 */
+.phone--lobby :is(.tile,.pawns){display:none}
+.phone--lobby .stage{display:block;padding:0}
+.phone--lobby .board{display:block;height:100%;padding:0;border-radius:0;box-shadow:none}
+.phone--lobby .center{height:100%;padding:8px var(--right) var(--bottom) var(--left);border-radius:0;background:linear-gradient(#0d2c3f66,#0d2c3faa),url("./board-town.webp") center 62%/cover}
+.phone .window--room{width:100%;max-width:740px;gap:8px;padding:11px 18px 12px}
+.phone .r-head{gap:12px}.phone .r-head h2{font-size:20px}.phone .r-head .button{min-height:36px;font-size:13.5px}
+.phone .r-cols{grid-template-columns:1fr 1fr;gap:20px}.phone .r-col{gap:8px;align-content:start}
+.r-named{display:flex;align-items:center;gap:12px}.phone .r-named .face{width:36px;height:36px}
+.phone .r-text{height:42px;padding:0 12px;border-radius:10px;font-size:16px}
+.phone .r-team{min-width:0;height:42px;border-radius:10px;font-size:16px}
+.phone .choices{gap:8px}.phone .choice{min-height:42px;padding:0 11px;border-radius:10px;font-size:14.5px}.phone .choice input{width:19px;height:19px}
+.phone .choices select{height:42px;padding:0 10px;border-radius:10px;font-size:16px}
+.phone #setup .r-note{font-size:12.5px}
+.phone .window--home{width:min(100%,480px);gap:14px;padding:18px 22px}
+.phone .window--home .button{min-height:50px}
+.phone .r-two{gap:14px;margin:0}.phone .r-two .button{min-height:62px;font-size:20px}
+.phone .window--home .r-home h2{font-size:40px}
+/* 첫 화면은 마을 그림 위에 제목과 버튼만 둔다 */
+.phone .window--home:has(.r-two){background:none;box-shadow:none}.phone .window--home:has(.r-two) h2{margin-bottom:6px;color:#ffe9b0;font-size:clamp(44px,7vw,58px);line-height:1;text-shadow:0 3px 12px #000a;white-space:nowrap}
+.phone .r-wait{grid-template-columns:200px 1fr;gap:20px}
+.phone .r-code{gap:5px}.phone .r-code b{font-size:32px}.phone .r-code .qr{width:120px;height:120px}
+.phone .r-place{gap:12px;min-height:42px;padding:0 12px 0 9px;border-radius:11px;font-size:15px}.phone .r-place .face{width:30px;height:30px}
+.phone .r-place>small{font-size:12.5px}.phone .r-place>small+.button{min-height:32px;font-size:13px}
+.phone .r-digits{justify-content:space-between;gap:6px}.phone .r-digits i{flex:1;width:auto;height:52px;border-radius:10px;font-size:28px}.phone .r-digits .on{border-color:#1457ff}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}.phone .pad .button{min-height:50px;border-color:#d5c79d;font-size:22px}
+
+/* 주소 막대가 보이는 작은 휴대폰 */
+@media(max-height:345px){.phone .button.primary{min-height:42px}.phone .card-offer,.phone .button{min-height:40px}.phone .window--jail{gap:5px}.phone .jail-roll .dice{margin:2px 0 6px}
+  .phone .window--plain{gap:5px;padding-block:6px 7px}.phone :is(.coin,.coin-choice){width:62px;height:62px;margin-bottom:4px}
+  .phone .board--cover .window--two{padding-block:4px;row-gap:4px}.phone .bill div{padding:.1em 0}
+  .phone .board--cover .window--picker{gap:5px;padding-block:4px}.phone .window--picker:has(.pick-grid--many)>h2{line-height:34px}.phone .pick-grid--many{gap:4px}.phone .pick-grid--many .pick{min-height:36px;font-size:10px;line-height:1.1}.phone .pick-grid--many .pick>b{padding:1px 0;font-size:11.5px}.phone .pick-grid--many .pick-body .pieces{font-size:11px}
+  .phone .board--cover .window--picker:has(.pick-grid--many){gap:3px}.phone .window--picker:has(.pick-grid--many) .confirm .button.primary{min-height:36px}
+  .phone .window--plain>.button:last-child:not(.primary){min-height:36px}.phone .window--plain>p{line-height:1.25}
+}
+@media(max-width:800px){.phone .tile--owned .tile-body:has(.badges) .pieces{font-size:calc(var(--h)*1.9)}.phone .tile--owned .tile-body:has(.badges){gap:1px}}
