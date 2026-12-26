@@ -382,6 +382,19 @@ function saleValue(tile) {
   return tile.kind === "city" ? sumDeed(tile.id, "sales") : TOURIST_RESALE;
 }
 
+// 재산은 현금에 땅값과 지금 서 있는 건물의 건설비를 더한 값이다. 통행료 배수와 매각비는 쓰지 않는다.
+function propertyValue(account) {
+  return owned(account).reduce((sum, tile) => sum + (tile.kind === "city" ? sumDeed(tile.id, "costs") : TOURIST_PRICE), 0);
+}
+
+function standings() {
+  const rows = session.accounts.map((account, id) => {
+    const estates = propertyValue(id);
+    return { id, name: account.name, alive: account.alive, cash: account.cash, estates, total: account.cash + estates };
+  }).sort((left, right) => right.alive - left.alive || right.total - left.total);
+  return rows.map(row => ({ ...row, rank: rows.findIndex(other => other.alive === row.alive && other.total === row.total) + 1 }));
+}
+
 function dispose(tile, owner) {
   change(`${tile.name} 매각`, null, owner, saleValue(tile));
   setOwner(tile, null);
@@ -401,8 +414,7 @@ function announceVictory(byTime = false, quiet = false) {
   const active = session.accounts.map((account, id) => ({ ...account, id })).filter(account => account.alive);
   let winners;
   if (byTime) {
-    const best = Math.max(...active.map(account => account.cash));
-    winners = active.filter(account => account.cash === best).map(account => [account.name, "잔액"]);
+    winners = standings().filter(({ alive, rank }) => alive && rank === 1).map(({ name }) => [name, "재산"]);
   } else if (active.length === 1) {
     winners = [[active[0].name, "마지막 생존"]];
   } else if (session.monopolyVictory === false) {
@@ -1462,10 +1474,21 @@ function turnWindow(due) {
   }
   if (phase === "won") {
     return { style: "plain winner", body: `<p>${session.timeExpired ? "제한 시간이 끝났어요" : "게임이 끝났어요"}</p>
-      ${session.winners.map(([name, reason]) => `<h2>${escapeText(name)} 승리!</h2><p>${reason}</p>`).join("")}${button("새 게임 하기", "askReset", "", "primary")}` };
+      ${session.winners.map(([name, reason]) => `<h2>${escapeText(name)} 승리!</h2>${byWealth(reason) ? "" : `<p>${reason}</p>`}`).join("")}${session.winners.some(([, reason]) => byWealth(reason)) ? standingsTable() : ""}${button("새 게임 하기", "askReset", "", "primary")}` };
   }
   return { style: "plain", body: `${windowHead(session.extra ? "더블! 한 번 더 굴릴 수 있어요" : "차례를 마쳤어요")}
     ${session.extra ? button("한 번 더 굴리기", "throwDice", "", "primary") : ""}${button("다음 사람에게 넘기기", "next", "", session.extra ? "" : "primary")}` };
+}
+
+// "잔액"은 현금만 비교하던 때에 저장된 결과다.
+const byWealth = reason => reason === "재산" || reason === "잔액";
+
+function standingsTable() {
+  const rows = standings().map(({ id, name, alive, rank, cash, estates, total }) => `<tr class="${alive && rank === 1 ? "first" : ""}" style="--own:${PIECES[id]}">
+    <th scope="row">${alive ? `${rank}위` : "파산"}</th><td>${ownerChip(id)}${escapeText(name)}</td>
+    <td>${short(cash)}</td><td>${short(estates)}</td><td>${short(total)}</td></tr>`).join("");
+  return `<table class="standings"><thead><tr><td></td><td></td><th scope="col">현금</th><th scope="col">땅과 건물</th><th scope="col">합계</th></tr></thead><tbody>${rows}</tbody></table>
+    <p>땅값과 지은 건물의 건설비를 현금에 더했어요.</p>`;
 }
 
 function boardOccupants() {
@@ -1941,8 +1964,8 @@ document.addEventListener("click", event => {
   if (action === "useFortune" && dialog.open) dialog.close();
   if (action === "end") {
     showDialog(`<div class="dialog-head"><h2>게임 끝내기</h2>${button("닫기", "close")}</div>
-      <p>승리 조건을 달성했는지 확인하거나, 지금 잔액이 가장 많은 쪽을 승리로 기록하고 끝냅니다.</p>
-      <div class="action-grid">${button("승리 조건 확인", "victory")}${button("지금 잔액으로 끝내기", "finishTimed", "", "danger")}</div>`);
+      <p>승리 조건을 달성했는지 확인하거나, 현금에 땅값과 건물값을 더한 재산이 가장 많은 쪽을 승리로 기록하고 끝냅니다.</p>
+      <div class="action-grid">${button("승리 조건 확인", "victory")}${button("지금 재산으로 끝내기", "finishTimed", "", "danger")}</div>`);
     return;
   }
   if (action === "undo" && previous) {
