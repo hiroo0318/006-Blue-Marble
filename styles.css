@@ -224,11 +224,9 @@ h1,h2,h3,p{margin:0}
 .sheet tr>:first-child{border-left:0;width:17%}
 .sheet tbody th{background:#f0e6c9;font-weight:850;font-size:.92em}
 .sheet thead td,.sheet thead th{border-top:0;background:#f7f0dc;font-weight:850;vertical-align:top;padding:0}
-.sheet thead label,.sheet thead div{display:grid;justify-items:center;gap:.12em;padding:.3em .1em}
-.sheet thead label{cursor:pointer}
+.sheet thead div{display:grid;justify-items:center;gap:.12em;padding:.3em .1em}
 .sheet thead .miniature{font-size:calc(var(--h)*2.7)}
 .sheet thead span:not(.miniature){display:flex;align-items:center;gap:.35em}
-.sheet input{width:1.15em;height:1.15em;margin:0;accent-color:#1a7455}
 .sheet thead small{color:#6b5f42;font-size:.76em;font-weight:750;white-space:nowrap}
 .sheet .on{background:#d9efdf}.sheet .focus td{font-weight:950}.sheet .locked{opacity:.55}
 
@@ -236,6 +234,44 @@ h1,h2,h3,p{margin:0}
 .window--deed-window:has(>.receipt,>.warning,>.news){gap:calc(var(--h)*.6);padding-block:calc(var(--h)*.9)}
 .window.window--deed-window>:is(.receipt,.warning,.news){flex-wrap:nowrap;overflow:hidden;padding-block:.1em;font-size:calc(var(--h)*1.6);white-space:nowrap}
 .window--deed-window>:is(.receipt,.warning,.news)+.sheet :is(td,th){padding-block:.17em}
+
+/* 건물을 눌러 땅에 세우는 증서 */
+.sheet--build{--lot:calc(var(--h)*7.3);--big:calc(var(--h)*5.6)}
+.window--deed-window:has(>.sheet--build){gap:calc(var(--h)*.6);padding-block:calc(var(--h)*.9)}
+.window--deed-window>:is(.receipt,.warning,.news)+.sheet--build{--lot:calc(var(--h)*5);--big:calc(var(--h)*4)}
+.sheet--build thead td{background:#f0e6c9;vertical-align:middle;font-size:.92em;line-height:1.25;color:#5d5236}
+.sheet--build thead th{background:#e9f1e0}
+.sheet--build .on{background:color-mix(in srgb,var(--own) 15%,#fff)}.sheet--build thead .on{background:color-mix(in srgb,var(--own) 22%,#fff)}
+.sheet--build .plot{position:relative;display:flex;flex-direction:column;align-items:center;gap:0;padding:0 0 .35em;letter-spacing:-.05em}
+.sheet--build label.plot{cursor:pointer}
+.plot input{position:absolute;z-index:1;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.sheet--build .lot{position:relative;display:flex;align-items:flex-end;justify-content:center;width:100%;height:var(--lot);background:linear-gradient(#cfe8f3 58%,#8fc07a 58% 74%,#74ab62 74%)}
+.lot::before{content:"";position:absolute;left:14%;right:14%;bottom:7%;height:24%;border-radius:50%;background:#d8c594;border:2px dashed #fff8}
+.sheet--build .lot .miniature{margin-bottom:calc(var(--lot)*.13);font-size:var(--big);transform-origin:50% 100%}
+/* 입체 건물 그림. 지붕과 깃발은 흰색으로 두고, 그 부분만 오려 낸 자리 색을 겹쳐 칠한다. */
+.lot .miniature{isolation:isolate}.lot .miniature::before,.lot .miniature :is(i,b)::after{display:none}
+.sheet--build .lot .miniature :is(i,b){inset:0;width:auto;height:auto;border-radius:0;box-shadow:none;clip-path:none}
+.sheet--build .lot .miniature i{background:url(./assets/buildings.webp) var(--at) 0/500% 100%}
+.sheet--build .lot .miniature b{background:var(--piece-color);-webkit-mask:url(./assets/buildings-mask.webp) var(--at) 0/500% 100%;mask:url(./assets/buildings-mask.webp) var(--at) 0/500% 100%;mix-blend-mode:multiply}
+.lot .miniature--flag{--at:0%}.lot .miniature--villa{--at:25%}.lot .miniature--office{--at:50%}.lot .miniature--hotel{--at:75%}.lot .miniature--landmark{--at:100%}
+.plot>b{padding-top:.25em;font-weight:900;line-height:1.15}
+.plot em{margin-top:.2em;padding:.05em .6em;border-radius:99px;font-style:normal;font-weight:900;line-height:1.35;white-space:nowrap}
+.plot--open .miniature{opacity:.38;filter:grayscale(.75)}.plot--open .lot::before{border-color:#fff;background:#e8d7a6}
+.plot--open em{background:#ffd34d;color:#3b2a00;box-shadow:0 2px #c28a1c}
+.plot--set .lot{background:linear-gradient(#ffeeb0 58%,#8fc07a 58% 74%,#74ab62 74%)}
+.plot:is(.plot--set,.plot--have) em{background:var(--own);color:#fff}
+.plot--lock .lot{background:linear-gradient(#d9dcd8 58%,#b9c0b2 58% 74%,#a9b1a2 74%)}.plot--lock .lot::before{background:#c9c8bb}
+.plot--lock .miniature{opacity:.22;filter:grayscale(1)}.plot--lock>b{color:#6b6452}
+.plot--lock svg{position:absolute;left:50%;top:50%;width:calc(var(--lot)*.36);translate:-50% -50%}
+.plot--lock em{padding-inline:0;color:#6b6452;font-size:.8em;font-weight:800;line-height:1.65;letter-spacing:-.07em}
+.plot--poor .miniature{opacity:.25;filter:grayscale(1)}.plot--poor em{background:#fbe1da;color:#b3261e}
+.plot--rise .miniature{animation:plot-rise 420ms cubic-bezier(.3,1.5,.5,1) both}
+@keyframes plot-rise{0%{transform:scale(1.15,0)}65%{transform:scale(.92,1.14)}100%{transform:none}}
+.sheet--build .focus :is(td,th){font-size:1.12em;font-weight:950}
+.sheet--build tbody tr:not(.focus) :is(td,th){padding-block:.14em;color:#6b6452;font-size:.88em}
+.amount-line--earn{white-space:nowrap}.amount-line small{color:#5f6f6b;font-size:.8em}.amount-line strong{font-size:1.25em;font-weight:950}
+.line--plan{opacity:.6}
+@media(hover:hover){.plot--open:hover .miniature{opacity:.75;filter:none}}
 
 /* 도시 고르기 */
 .window--picker{width:82%;gap:calc(var(--h)*.9);padding:calc(var(--h)*1.3)}
@@ -508,7 +544,7 @@ dialog .history li{display:flex;justify-content:space-between;gap:10px;margin:0;
 
 @media(prefers-reduced-motion:reduce){
   #action-effects{display:none}
-  .window--arrive,.wave,.card-offer,.held--ready,.dice--rolling .cube,.dice--rolling .die::before,.coin--flipping,.tile--feedback::after,.tile--wait,.tile--set::before,.news,.bill .sum,.drop .miniature,.drop::before,.drop--landmark::after,.delta,.pawns .face--turn{animation:none}
+  .window--arrive,.wave,.card-offer,.held--ready,.dice--rolling .cube,.dice--rolling .die::before,.coin--flipping,.tile--feedback::after,.tile--wait,.tile--set::before,.news,.bill .sum,.drop .miniature,.drop::before,.drop--landmark::after,.plot--rise .miniature,.delta,.pawns .face--turn{animation:none}
 }
 
 /* 시작 화면과 방 */

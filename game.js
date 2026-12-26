@@ -154,6 +154,7 @@ let stage = null;
 let message = "";
 let clockWakeup = null;
 let buildDraft = [];
+let risingItem = null; // 방금 눌러 땅에서 솟아오르는 건물
 let deedView = null;
 let shownWindow = "";
 let config = {
@@ -1610,23 +1611,58 @@ function buildNote(tile, item, permitted) {
   return [1, 2, 3].every(other => existing.includes(other)) ? "네 바퀴째부터" : "세 건물 완성 후";
 }
 
-// 실물 증서와 같은 행과 열로 보여 준다. permitted를 주면 열 머리글에서 건물을 고른다.
+const LOCK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V8a5 5 0 0 1 10 0v3" fill="none" stroke="#4e564d" stroke-width="3"/><rect x="4" y="10.5" width="16" height="11.5" rx="2.5" fill="#4e564d"/><circle cx="12" cy="16" r="1.9" fill="#e9ebe5"/></svg>';
+
+// 땅에 건물을 눌러 세우는 증서. 체크박스는 화면에서 숨기고 키보드와 화면 낭독기용으로 남긴다.
+function buildSheet(tile, title, permitted) {
+  const { buildings, owner } = estate(tile.id);
+  const buying = owner === null;
+  const prices = session.deeds[tile.id];
+  const spent = [...(buying ? [0] : []), ...buildDraft].reduce((sum, item) => sum + prices.costs[item], 0);
+  const on = item => item === 0 || buildings.includes(item) || buildDraft.includes(item) ? ' class="on"' : "";
+  const head = ITEMS.map((label, item) => {
+    const cost = short(prices.costs[item]);
+    const chosen = buildDraft.includes(item);
+    const state = !buying && (item === 0 || buildings.includes(item)) ? "have" : chosen || item === 0 ? "set"
+      : !permitted.includes(item) ? "lock" : spent + prices.costs[item] > funds() ? "poor" : "open";
+    const pressable = chosen || state === "open";
+    const tag = pressable ? "label" : "div";
+    const note = { have: item ? "지어짐" : "보유", set: cost, lock: buildNote(tile, item, permitted) }[state] ?? `+${cost}`;
+    return `<th scope="col"${on(item)}><${tag} class="plot plot--${state} ${risingItem === item ? "plot--rise" : ""}">
+      ${pressable ? `<input type="checkbox" data-building value="${item}" ${chosen ? "checked" : ""} aria-label="${label} ${cost}">` : ""}
+      <span class="lot">${miniature(MINIATURES[item])}${state === "lock" ? LOCK_ICON : ""}</span><b>${label}</b><em>${note}</em></${tag}></th>`;
+  }).join("");
+  const row = (label, values, style = "") => `<tr${style}><th scope="row">${label}</th>${values.map((value, item) =>
+    `<td${on(item)}>${value === null ? "인수 불가" : short(value)}</td>`).join("")}</tr>`;
+  return `<div class="sheet sheet--build" style="${paint(tile)}--own:${accountColor(acting())}">
+    <b class="sheet-title">${pawnIcon(playerIndex())}<span>${title}</span><small>도시증서 · ${lapLabel()}</small></b>
+    <table><thead><tr><td>건물을<br>눌러 지어요</td>${head}</tr></thead>
+    <tbody>${row("통행료", prices.tolls, ' class="focus"')}${row("인수비용", prices.takeovers)}${row("매각비용", prices.sales)}</tbody></table></div>`;
+}
+
+// 고른 건물에 따라 받을 통행료가 어떻게 오르는지 보여 준다.
+function draftTollLine(tile, idle) {
+  const amount = short(projectedToll(tile, buildDraft));
+  if (!buildDraft.length) return amountLine(idle, amount, "amount-line--earn");
+  return amountLine(onPhone ? "받을 통행료" : "이렇게 지으면 받는 통행료",
+    `<small>${short(projectedToll(tile, []))} →</small> <strong>${amount}</strong>`, "amount-line--earn");
+}
+
+// 실물 증서와 같은 행과 열로 보여 준다. permitted를 주면 건물을 고르는 창이고, 보기만 하는 단말에는 표만 보인다.
 function deedSheet(tile, { title = "", permitted = null, focus = "tolls" } = {}) {
   const city = tile.kind === "city";
+  if (city && permitted && !watching()) return buildSheet(tile, title, permitted);
   const property = session ? estate(tile.id) : null;
   const owner = property?.owner ?? null;
   const columns = city ? ITEMS : TOURIST_LEVELS.slice(1);
   const icons = city ? MINIATURES : ["flag", "parasol", "bungalow"];
-  const marked = owner === null ? (permitted ? [0, ...buildDraft] : [])
-    : city ? [0, ...property.buildings, ...(permitted ? buildDraft : [])] : [level(tile) - 1];
+  const marked = owner === null ? (permitted ? [0] : [])
+    : city ? [0, ...property.buildings] : [level(tile) - 1];
   const on = index => marked.includes(index) ? ' class="on"' : "";
   const head = columns.map((label, index) => {
     const open = permitted?.includes(index);
-    const choice = open && !watching(); // 고르는 중인 건물은 다른 단말에 전해지지 않으므로 체크 칸을 빼고 보여 준다.
     const note = permitted ? buildNote(tile, index, permitted) : "";
-    const box = choice ? `<input type="checkbox" data-building value="${index}" ${buildDraft.includes(index) ? "checked" : ""}>` : "";
-    const tag = choice ? "label" : "div";
-    return `<th scope="col"${on(index)}><${tag} class="${permitted && !open && !marked.includes(index) ? "locked" : ""}">${miniature(icons[index])}<span>${box}${label}</span>${note ? `<small>${note}</small>` : ""}</${tag}></th>`;
+    return `<th scope="col"${on(index)}><div class="${permitted && !open && !marked.includes(index) ? "locked" : ""}">${miniature(icons[index])}<span>${label}</span>${note ? `<small>${note}</small>` : ""}</div></th>`;
   }).join("");
   const row = (label, values, key) => `<tr class="${key === focus ? "focus" : ""}"><th scope="row">${label}</th>${values.map((value, index) =>
     `<td${on(index)}>${value === null ? "인수 불가" : short(value)}</td>`).join("")}</tr>`;
@@ -1903,15 +1939,16 @@ function buyWindow(tile) {
   const city = tile.kind === "city";
   const cost = city ? [0, ...buildDraft].reduce((sum, item) => sum + session.deeds[tile.id].costs[item], 0) : TOURIST_PRICE;
   return { style: "deed-window", body: `${deedSheet(tile, { title: `${withParticle(tile.name, "을", "를")} 살까요?`, permitted: city ? buildableItems(tile) : null })}
-    ${choiceFoot(amountLine(buildDraft.length ? (onPhone ? "받을 통행료" : "이렇게 지으면 받는 통행료") : "사면 받는 통행료", short(projectedToll(tile, buildDraft)), "amount-line--earn") + balanceLines(cost),
+    ${choiceFoot(draftTollLine(tile, "사면 받는 통행료") + balanceLines(cost),
       button(`${short(cost)} 내고 사기`, "buy", tile.id, "primary", funds() < cost) + button("사지 않고 넘어가기", "skip"))}` };
 }
 
 function buildWindow(tile, immediate = false) {
   const cost = buildDraft.reduce((sum, item) => sum + session.deeds[tile.id].costs[item], 0);
+  const affordable = buildableItems(tile, immediate).some(item => session.deeds[tile.id].costs[item] <= funds());
   return { style: "deed-window", body: `${deedSheet(tile, { title: `${tile.name}에 ${immediate ? "랜드마크를" : "더"} 지을까요?`, permitted: buildableItems(tile, immediate) })}
-    ${choiceFoot(amountLine(buildDraft.length ? (onPhone ? "받을 통행료" : "이렇게 지으면 받는 통행료") : "지금 받는 통행료", short(projectedToll(tile, buildDraft)), "amount-line--earn") + balanceLines(cost),
-      button(buildDraft.length ? `${short(cost)} 내고 짓기` : "지을 건물을 고르세요", "build", tile.id, "primary", !buildDraft.length || funds() < cost) + button("짓지 않고 넘어가기", "skip"))}` };
+    ${choiceFoot(draftTollLine(tile, "지금 받는 통행료") + balanceLines(cost),
+      button(buildDraft.length ? `${short(cost)} 내고 짓기` : affordable ? "지을 건물을 고르세요" : "지을 돈이 모자라요", "build", tile.id, "primary", !buildDraft.length || funds() < cost) + button("짓지 않고 넘어가기", "skip"))}` };
 }
 
 function offerWindow(tile) {
@@ -2195,6 +2232,11 @@ function boardPawns(id, occupants) {
 }
 
 function tileBody(tile, property, placed) {
+  const site = buildDraft.length ? session?.phase === "buildAt" ? session.selected : current().pos : null;
+  if (tile.id === site) {
+    const planned = [...property.buildings, ...selectedBuildings()];
+    return `<span class="line line--plan" style="--piece-color:${accountColor(acting())}">${pieceRow((planned.includes(4) ? [4] : planned).map(item => MINIATURES[item]))}</span>`;
+  }
   const events = cityEvents(tile.id);
   const badge = ({ color, label }, tight) => `<span class="badge badge--${color}">${tight ? label.replace(" ", "") : label}</span>`;
   const boosts = events.filter(event => ["festival", "host"].includes(event.color));
@@ -2431,7 +2473,7 @@ const ENTER_LABELS = { draw: "뽑기", pickCity: "고르기", pickSlot: "고르�
 // Enter를 누르면 일어날 일을 테두리 위에 적는다.
 function labelEnter(element) {
   if (onPhone || !element?.matches("button, input[type=checkbox], input[type=radio]") || !element.closest("#turn-controls, dialog")) return;
-  const label = element.type === "checkbox" ? (element.matches("[data-building]") ? ["넣기", "빼기"] : ["켜기", "끄기"])[Number(element.checked)]
+  const label = element.type === "checkbox" ? (element.matches("[data-building]") ? ["세우기", "빼기"] : ["켜기", "끄기"])[Number(element.checked)]
     : element.type === "radio" ? "고르기" : ENTER_LABELS[element.dataset.action] ?? "확정";
   (element.closest("label") ?? element).dataset.enter = `Enter ${label}`;
 }
@@ -2693,6 +2735,12 @@ const SOUNDS = {
     noise(at, 700, .1, .45);
     tone(at + .02, 880, .08, .14, { type: "triangle" });
   },
+  // 건물을 골라 세우고 뺄 때. 실제로 지을 때의 소리보다 가볍다.
+  raise: at => {
+    tone(at, 330, .16, .34, { type: "triangle", slide: 660 });
+    noise(at, 1100, .06, .22);
+  },
+  lower: at => tone(at, 480, .14, .26, { type: "triangle", slide: 240 }),
   landmark: at => {
     SOUNDS.build(at);
     melody(at + .12, [523, 659, 784, 1047], .09, .45, .22, "triangle");
@@ -3115,7 +3163,10 @@ document.addEventListener("change", event => {
   if (field.matches("input[data-building]")) {
     const item = Number(field.value);
     buildDraft = field.checked ? [...buildDraft, item] : buildDraft.filter(other => other !== item);
+    risingItem = field.checked ? item : null;
+    playSound(field.checked ? "raise" : "lower");
     render();
+    risingItem = null;
     focusControl(board.querySelector(`input[data-building][value="${item}"]`));
     return;
   }

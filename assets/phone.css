@@ -54,8 +54,6 @@
 .phone .window--deed-window{grid-template-columns:minmax(0,1fr) 146px;column-gap:12px;align-items:center}
 .phone .window--deed-window>:is(.news,.receipt,.warning){grid-column:1/-1}
 .phone .window--deed-window .foot{grid-template-columns:1fr;gap:8px}
-.phone .board:not(.board--cover) .window--deed-window .sheet thead label span:not(.miniature){flex-direction:column;gap:2px}
-.phone .board:not(.board--cover) .window--deed-window .sheet thead label{padding:4px 0}
 .phone .window--deed-window:not(:has(.foot)){grid-template-columns:1fr}
 .phone .window--winner .r-two{gap:10px}.phone .window--winner .r-two .button{min-height:44px;font-size:15px}
 .phone .board:not(.board--cover) .island{width:112px;margin:-6px -10px -10px 0}
@@ -81,17 +79,14 @@
 .phone .window--tight.window--deed-window .foot{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);column-gap:14px;align-items:center}
 .phone .window--tight.window--deed-window .button{min-height:36px;margin-bottom:0;padding-block:0;font-size:14px}.phone .window--tight.window--deed-window .button.primary{margin-bottom:4px;font-size:15.5px}
 .phone .window--tight .sheet thead small{letter-spacing:-.07em}
-.phone .window--tight .sheet thead label{letter-spacing:-.07em}
 /* 안내 줄이 함께 나오면 건물 그림 자리를 안내에 쓴다 */
-.phone .window--tight.window--deed-window:has(>:is(.news,.receipt,.warning)) .sheet thead .miniature{display:none}
-.phone .window--tight.window--deed-window:has(>:is(.news,.receipt,.warning)) .sheet thead label span:not(.miniature){flex-direction:row;font-size:10.5px}
-.phone .window--tight.window--deed-window:has(>:is(.news,.receipt,.warning)) .sheet thead :is(th,label){padding-block:2px}
+.phone .window--tight.window--deed-window:has(>:is(.news,.receipt,.warning)) .sheet:not(.sheet--build) thead .miniature{display:none}
+.phone .window--tight.window--deed-window:has(>:is(.news,.receipt,.warning)) .sheet:not(.sheet--build) thead th{padding-block:2px}
 /* 주소창이 보이는 등 화면이 낮으면 건물 그림을 빼고 줄 간격을 더 줄인다 */
 @media(max-height:385px){
 .phone .window--tight.window--deed-window{padding-block:5px 5px!important}
-.phone .window--tight.window--deed-window .sheet thead .miniature{display:none}
-.phone .board .window--tight.window--deed-window .sheet thead label span:not(.miniature){flex-direction:row;font-size:10.5px}
-.phone .board .window--tight.window--deed-window .sheet thead :is(th,label){padding-block:1px}.phone .window--tight.window--deed-window .sheet thead small{font-size:9.5px;line-height:1.15}
+.phone .window--tight.window--deed-window .sheet:not(.sheet--build) thead .miniature{display:none}
+.phone .board .window--tight.window--deed-window .sheet:not(.sheet--build) thead th{padding-block:1px}.phone .window--tight.window--deed-window .sheet:not(.sheet--build) thead small{font-size:9.5px;line-height:1.15}
 .phone .window--tight .sheet table{font-size:11px;line-height:1.2}.phone .window--tight .sheet :is(td,tbody th){padding-block:.12em}.phone .window--tight .sheet>.sheet-title{padding-block:0;font-size:14.5px}
 .phone .window--tight.window--deed-window .amount-line{font-size:12px;line-height:1.3}.phone .window--tight.window--deed-window .amount-line b{font-size:13.5px}
 .phone .window--tight.window--deed-window .foot .col{gap:5px}.phone .window--tight.window--deed-window .button{min-height:33px}
@@ -124,9 +119,25 @@
 .phone .sheet>b{font-size:15px}.phone .sheet>.sheet-title small{display:none}
 .phone .sheet table{font-size:13px}.phone .sheet td,.phone .sheet tbody th{padding:.36em .1em}.phone .sheet thead td,.phone .sheet thead th{padding:0}
 .phone .sheet thead small{font-size:10px;line-height:1.15;white-space:normal}
-.phone .sheet input{width:18px;height:18px}.phone .sheet thead label{padding:7px 0}
-.phone .window--watch{padding:8px 12px}.phone .window--watch.window--deed-window{width:92%}.phone .window--watch .sheet :is(td,tbody th){padding-block:.16em}.phone .window--watch .sheet thead label{padding:3px 0}
-.phone .window--watch.window--two{grid-template-columns:1fr;width:92%}.phone .window--watch.window--two .col:first-of-type{grid-template-columns:1fr 1.1fr;align-items:center;gap:16px}
+/* 건물을 눌러 세우는 증서 */
+.phone .sheet--build~.foot .amount-line--earn b{letter-spacing:-.05em}
+.phone .sheet--build{--lot:52px;--big:42px}.phone .sheet--build thead td{font-size:10.5px}
+.phone .board .window--deed-window .sheet--build thead .plot{padding:0 0 3px;letter-spacing:-.05em}
+.phone .plot>b{font-size:12px}.phone .plot em{margin-top:1px;font-size:11.5px;line-height:1.25}.phone .plot--lock em{font-size:9.5px;letter-spacing:-.08em}
+.phone .board .sheet--build tbody tr:not(.focus) :is(td,th){padding-block:.08em;font-size:11px}.phone .board .sheet--build .focus :is(td,th){font-size:13px}
+.phone .window--tight .sheet--build{--lot:46px;--big:36px}
+.phone .window--tight:has(>:is(.news,.receipt,.warning)) .sheet--build{--lot:34px;--big:28px}
+.phone .window--tight:has(>:is(.news,.receipt,.warning)) .sheet--build tbody tr:last-child{display:none}
+@media(max-height:385px){
+.phone .window--tight .sheet--build{--lot:38px;--big:32px}.phone .window--tight .sheet--build tbody tr:last-child{display:none}
+.phone .window--tight:has(>:is(.news,.receipt,.warning)) .sheet--build{--lot:28px;--big:24px}
+.phone .window--tight:has(>:is(.news,.receipt,.warning)) .sheet--build tbody tr:not(.focus){display:none}
+}
+/* 보는 화면에는 버튼이 없으므로 카드를 가운데에 두고 넓힌다 */
+.phone .window--watch:has(.fortune){grid-template-columns:minmax(0,1fr);justify-items:center;min-width:340px}
+.phone .window--watch:has(.fortune)>*{grid-column:1!important;grid-row:auto!important}.phone .window--watch:has(.fortune)>:is(header,.news,.receipt,.warning){justify-self:stretch}
+.phone .window--watch .fortune{width:290px;min-height:96px}
+.phone .window--watch{padding:8px 12px}.phone .window--watch.window--deed-window{width:92%}.phone .window--watch .sheet :is(td,tbody th){padding-block:.16em}.phone .window--watch.window--two{grid-template-columns:1fr;width:92%}.phone .window--watch.window--two .col:first-of-type{grid-template-columns:1fr 1.1fr;align-items:center;gap:16px}
 .phone .board--cover .window--picker{align-content:safe center;gap:7px;padding:8px 12px}
 .phone .board--cover .window--picker h2{padding-right:86px}
 .phone .window--picker h2{font-size:18px;text-align:left}
